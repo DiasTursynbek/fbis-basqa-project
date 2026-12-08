@@ -32,6 +32,7 @@ python -m unittest discover tests
 | Path | What it is |
 |---|---|
 | `app.py` | Streamlit app: Dashboard, New order, Orders, Stock, Customers, SQL queries, Track my order; staff login |
+| `ui.py`, `.streamlit/config.toml` | Look and feel: BASQA theme (fonts, colours), menu, KPI cards, status badges, order timeline |
 | `core.py` | Business rules: create order + reserve stock, status workflow + notifications, loyalty, staff login, order tracking, waitlist |
 | `database/schema.sql` | 10 tables: the 8 from the Part 2 ERD + `staff` and `waitlist` |
 | `database/seed.py` | Generates the synthetic dataset (fixed random seed, same data every time) |

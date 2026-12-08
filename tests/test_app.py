@@ -14,8 +14,7 @@ sys.path.insert(0, str(ROOT))
 import core  # noqa: E402
 
 APP = str(ROOT / "app.py")
-STAFF_PAGES = ["📊 Dashboard", "🛒 New order", "📦 Orders", "🏷️ Stock", "👥 Customers", "🧮 SQL queries",
-               "🔎 Track my order"]
+STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "Track my order"]
 
 
 def open_app(role=None):
@@ -30,7 +29,7 @@ class AppTestCase(unittest.TestCase):
     def test_visitor_sees_only_tracking(self):
         at = open_app()
         self.assertFalse(at.exception)
-        self.assertEqual(at.sidebar.radio[0].options, ["🔎 Track my order"])
+        self.assertEqual(at.sidebar.radio[0].options, ["Track my order"])
 
     def test_login_form(self):
         at = open_app()
@@ -63,10 +62,10 @@ class AppTestCase(unittest.TestCase):
 
     def test_manager_cannot_receive_stock(self):
         at = open_app("manager")
-        at.sidebar.radio[0].set_value("🏷️ Stock").run()
+        at.sidebar.radio[0].set_value("Stock").run()
         self.assertFalse(any(b.label == "Add" for b in at.button))
         at = open_app("admin")
-        at.sidebar.radio[0].set_value("🏷️ Stock").run()
+        at.sidebar.radio[0].set_value("Stock").run()
         self.assertTrue(any(b.label == "Add" for b in at.button))
 
 
