@@ -1,7 +1,8 @@
 """Generate the BASQA demo dataset (synthetic, illustrative data).
 
 Run:  python database/seed.py
-Creates database/basqa.db and exports every table to data/*.csv.
+Creates database/basqa.db and exports the business tables to data/*.csv
+(staff and waitlist are not exported). Demo logins: admin / admin123, manager / manager123.
 
 The data is simulated with the same business rules as the live app
 (core.create_order / core.change_status), so stock, reservations,
@@ -155,6 +156,7 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
     attempts.sort()
 
     lost_sales = 0
+    wanted = []
     for created, drop in attempts:
         drop_products = [p for p in products if p[1] == drop]
         customer = rng.choices(range(1, N_CUSTOMERS + 1), weights=customer_weights)[0]
@@ -173,7 +175,9 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
             else:
                 locs = [1, 2]
             loc = next((l for l in locs if core.available(conn, pid, size, l) >= 1), None)
-            if loc is not None:
+            if loc is None:
+                wanted.append((customer, pid, size, fmt(created)))   # sold out: goes to the waitlist
+            else:
                 qty = 1 if channel != "B2B" else rng.randint(2, 4)
                 qty = min(qty, core.available(conn, pid, size, loc))
                 items.append({"product_id": pid, "size": size, "location_id": loc, "quantity": qty})
@@ -203,12 +207,20 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
                 break   # recent orders are still in progress
             core.change_status(conn, oid, status, at=fmt(when))
 
+    # waitlist: customers who asked for a sold-out size (no random calls, so the dataset above stays the same)
+    for customer, pid, size, at in wanted:
+        core.add_to_waitlist(conn, customer, pid, size, at=at)
+
+    # demo staff logins (NFR-2); only the salted hashes are stored
+    core.add_staff(conn, "admin", "admin", "admin123")
+    core.add_staff(conn, "manager", "manager", "manager123")
+
     # export the dataset as CSV (deliverable for the report)
     Path(csv_dir).mkdir(exist_ok=True)
     for table in ["customers", "drops", "products", "locations", "inventory", "orders", "order_items", "notifications"]:
         cur = conn.execute(f"SELECT * FROM {table}")
         with open(Path(csv_dir) / f"{table}.csv", "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             w.writerow([d[0] for d in cur.description])
             w.writerows(cur.fetchall())
 
