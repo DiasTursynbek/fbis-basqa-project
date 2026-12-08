@@ -1,9 +1,11 @@
 -- BASQA information system: database schema (SQLite)
--- 8 tables, matches the ERD in Part 2.
+-- 10 tables: the 8 tables of the Part 2 ERD plus staff (NFR-2) and waitlist (FR-4).
 -- Production would run the same schema on PostgreSQL.
 
 PRAGMA foreign_keys = ON;
 
+DROP TABLE IF EXISTS waitlist;
+DROP TABLE IF EXISTS staff;
 DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS order_items;
 DROP TABLE IF EXISTS orders;
@@ -97,6 +99,24 @@ CREATE TABLE notifications (
     channel         TEXT    NOT NULL CHECK (channel IN ('WhatsApp', 'Email')),
     message         TEXT    NOT NULL,
     sent_at         TEXT    NOT NULL
+);
+
+-- Staff accounts with roles (NFR-2). Passwords are stored only as salted hashes.
+CREATE TABLE staff (
+    staff_id      INTEGER PRIMARY KEY,
+    username      TEXT NOT NULL UNIQUE,
+    role          TEXT NOT NULL CHECK (role IN ('admin', 'manager')),
+    password_hash TEXT NOT NULL
+);
+
+-- Customers who asked to be told when a sold-out size is back (FR-4)
+CREATE TABLE waitlist (
+    waitlist_id  INTEGER PRIMARY KEY,
+    customer_id  INTEGER NOT NULL REFERENCES customers(customer_id),
+    product_id   INTEGER NOT NULL REFERENCES products(product_id),
+    size         TEXT    NOT NULL,
+    created_at   TEXT    NOT NULL,
+    notified_at  TEXT    -- filled when the size is back in stock
 );
 
 CREATE INDEX idx_orders_customer ON orders(customer_id);

@@ -8,8 +8,15 @@ same rules:
 * change_status  - FR-2 + FR-3: move an order along its workflow and log
                    an automatic WhatsApp / email message
 * loyalty        - FR-5: points and level are updated when an order is delivered
+* login          - NFR-2: staff accounts with roles, salted password hashes
+* track_order    - customers check their order with order number + phone
+* waitlist       - FR-4: customers wait for a sold-out size, receive_stock tells them
 """
 
+import hashlib
+import hmac
+import re
+import secrets
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -177,3 +184,79 @@ def _notify(conn, order_id, status, at, channel, points=0):
         "INSERT INTO notifications (order_id, status, channel, message, sent_at) VALUES (?,?,?,?,?)",
         (order_id, status, channel, text, at),
     )
+
+
+# ---------------------------------------------------------------- staff login (NFR-2)
+ROLES = ("admin", "manager")   # admin: everything; manager: orders and customers, no stock receiving or reset
+
+
+def hash_password(password: str, salt=None) -> str:
+    salt = salt or secrets.token_hex(8)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), 100_000).hex()
+    return f"{salt}${digest}"
+
+
+def add_staff(conn, username, role, password):
+    if role not in ROLES:
+        raise ValueError(f"Unknown role {role}")
+    with conn:
+        conn.execute("INSERT INTO staff (username, role, password_hash) VALUES (?,?,?)",
+                     (username, role, hash_password(password)))
+
+
+def login(conn, username, password):
+    """Return the role if the username and password are right, otherwise None."""
+    row = conn.execute("SELECT role, password_hash FROM staff WHERE username=?", (username,)).fetchone()
+    if row is None:
+        return None
+    salt = row["password_hash"].split("$")[0]
+    return row["role"] if hmac.compare_digest(hash_password(password, salt), row["password_hash"]) else None
+
+
+# ---------------------------------------------------------------- order tracking for customers
+def digits(phone: str) -> str:
+    return re.sub(r"\D", "", phone or "")
+
+
+def track_order(conn, order_id, phone):
+    """Order, items and messages, only if the phone matches the customer's phone."""
+    order = conn.execute(
+        "SELECT o.*, c.phone FROM orders o JOIN customers c USING(customer_id) WHERE o.order_id=?",
+        (order_id,)).fetchone()
+    if order is None or not digits(phone) or digits(order["phone"]) != digits(phone):
+        return None
+    items = conn.execute("""SELECT p.name, oi.size, oi.quantity FROM order_items oi
+                            JOIN products p USING(product_id) WHERE order_id=?""", (order_id,)).fetchall()
+    messages = conn.execute("SELECT sent_at, message FROM notifications WHERE order_id=? ORDER BY notification_id",
+                            (order_id,)).fetchall()
+    return {"order": order, "items": items, "messages": messages}
+
+
+# ---------------------------------------------------------------- waitlist (FR-4)
+def add_to_waitlist(conn, customer_id, product_id, size, at=None) -> bool:
+    """Put a customer on the waitlist for a size. False if they are already waiting for it."""
+    waiting = conn.execute("""SELECT 1 FROM waitlist WHERE customer_id=? AND product_id=? AND size=?
+                              AND notified_at IS NULL""", (customer_id, product_id, size)).fetchone()
+    if waiting:
+        return False
+    with conn:
+        conn.execute("INSERT INTO waitlist (customer_id, product_id, size, created_at) VALUES (?,?,?,?)",
+                     (customer_id, product_id, size, at or now()))
+    return True
+
+
+def receive_stock(conn, inventory_id, units, at=None) -> int:
+    """Add units to a stock row and mark everyone waiting for that product and size as notified.
+
+    Returns how many waiting customers were notified. In production each one gets a WhatsApp message.
+    """
+    if units <= 0:
+        raise ValueError("Units must be positive")
+    row = conn.execute("SELECT product_id, size FROM inventory WHERE inventory_id=?", (inventory_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Stock row {inventory_id} not found")
+    with conn:
+        conn.execute("UPDATE inventory SET quantity = quantity + ? WHERE inventory_id=?", (units, inventory_id))
+        cur = conn.execute("""UPDATE waitlist SET notified_at=? WHERE product_id=? AND size=?
+                              AND notified_at IS NULL""", (at or now(), row["product_id"], row["size"]))
+    return cur.rowcount
