@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# BASQA demo database (re-created by database/seed.py)
+database/basqa.db
