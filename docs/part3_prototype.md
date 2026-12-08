@@ -11,6 +11,9 @@ The prototype is a Streamlit web app on a SQLite database. It covers the TO-BE o
 | 3 | **Stock by product, size and location** with colour alerts (red = sold out, yellow = ≤2) and receiving stock. Shipping takes units off the shelf; cancelling releases the reservation. | FR-4 | *Stock*: Dala drop, see M sold out, add 5 units |
 | 4 | **Customer CRM with loyalty.** Points (1 per 100 ₸) and level (Silver from 50,000 ₸, Gold from 150,000 ₸) are added on delivery; early-access list for the next drop. | FR-5, FR-7 | *Customers*: find the buyer, show history and level |
 | 5 | **BI dashboard** with 6 KPIs and 4 charts, plus 8 SQL queries on their own page. | FR-6 | *Dashboard*, *SQL queries* |
+| 6 | **Staff login with roles.** Admin does everything; a manager cannot receive stock or reset data. Passwords are stored as salted hashes. | NFR-2 | Log in as *manager*, open *Stock*: no “Receive stock”; log in as *admin*: it is there |
+| 7 | **Track my order** (public page). The customer enters the order number and phone and sees the status, timeline and messages. | FR-2, FR-3 | Log out, open *Track my order*, enter the order from step 2 |
+| 8 | **Waitlist for sold-out sizes.** The manager adds the customer to the waitlist; when stock is received, everyone waiting is notified. | FR-4 | *New order*: pick a sold-out size → waitlist; *Stock*: receive it → “N waiting customers notified” |
 
 The business rules live in one file, `core.py`, used both by the app and by the data generator, so the historical data follows the same rules as live orders.
 
