@@ -1,0 +1,24 @@
+product_id,drop_id,name,category,price
+1,1,Zaman T-shirt,T-shirt,16000
+2,1,Zaman Hoodie,Hoodie,34000
+3,1,Zaman Cap,Cap,11000
+4,2,Alem T-shirt,T-shirt,18000
+5,2,Alem Sweatshirt,Sweatshirt,28000
+6,2,Alem Pants,Pants,26000
+7,2,Alem Cap,Cap,11000
+8,3,Basqa Qala T-shirt,T-shirt,16000
+9,3,Basqa Qala Hoodie,Hoodie,34000
+10,3,Basqa Qala Pants,Pants,26000
+11,3,Basqa Qala Bottle,Bottle,12000
+12,4,Club T-shirt,T-shirt,16000
+13,4,Club Sweatshirt,Sweatshirt,28000
+14,4,Club Cap,Cap,11000
+15,4,Club Bomber,Bomber,49000
+16,5,Born To Hustle T-shirt,T-shirt,16000
+17,5,Born To Hustle Hoodie,Hoodie,34000
+18,5,Born To Hustle Pants,Pants,26000
+19,5,Born To Hustle Cap,Cap,11000
+20,6,Dala Hoodie,Hoodie,38000
+21,6,Dala Sweatshirt,Sweatshirt,28000
+22,6,Dala Bomber,Bomber,49000
+23,6,Dala T-shirt,T-shirt,16000
