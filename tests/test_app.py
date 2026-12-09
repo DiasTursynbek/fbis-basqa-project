@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 import core  # noqa: E402
 
 APP = str(ROOT / "app.py")
-STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "Track my order"]
+STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "AI forecast", "Track my order"]
 
 
 def open_app(role=None):

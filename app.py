@@ -23,6 +23,7 @@ import streamlit as st
 
 import core
 import ui
+from ai import forecast
 from database import seed
 
 st.set_page_config(page_title="BASQA · Order system", page_icon="◼", layout="wide",
@@ -30,7 +31,7 @@ st.set_page_config(page_title="BASQA · Order system", page_icon="◼", layout="
 ui.setup()
 
 SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "ONE"]
-STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "Track my order"]
+STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "AI forecast", "Track my order"]
 kzt = ui.kzt
 
 
@@ -607,6 +608,114 @@ elif page == "SQL queries":
         with st.expander(f"**{num}.** {question}", expanded=(num == "Q1")):
             st.code(sql, language="sql")
             show(q(sql))
+
+
+# =================================================================== AI FORECAST (Part 4)
+elif page == "AI forecast":
+    ui.header(
+        "AI size forecast",
+        "Part 4 proof of concept: Ridge regression trained on sales + waitlist demand predicts "
+        "the optimal size mix (XS–XXL) for the next drop.",
+        eyebrow="BASQA · Decision Support (Part 4)",
+        req="Part 4 · DSS",
+    )
+    with get_conn() as conn:
+        grid = forecast.load_demand_dataset(conn=conn)
+    summary_df, per_size_df = forecast.evaluate_drop_holdout(grid, holdout_drop_id=5, alpha=5.0)
+    full_model = forecast.fit_ridge_size_model(grid[grid["drop_id"] <= 5], alpha=5.0)
+
+    ai_row = summary_df[summary_df["strategy"] == "AI forecast (Ridge)"].iloc[0]
+    cur_row = summary_df[summary_df["strategy"] == "Current BASQA supply"].iloc[0]
+    mae_delta = (ai_row["mae_product_size"] - cur_row["mae_product_size"]) * 100
+    st_delta = ai_row["sell_through_pct"] - cur_row["sell_through_pct"]
+
+    ui.kpis([
+        {"label": "Holdout validation drop", "value": "Born To Hustle",
+         "note": "trained on Drops 1–4 (synthetic)"},
+        {"label": "Share MAE (product × size)", "value": f"{ai_row['mae_product_size'] * 100:.1f} pp",
+         "accent": True, "note": f'<span class="good">{mae_delta:+.1f} pp</span> vs current ({cur_row["mae_product_size"] * 100:.1f} pp)'},
+        {"label": "Simulated sell-through", "value": f"{ai_row['sell_through_pct']:.1f}%",
+         "note": f'<span class="good">{st_delta:+.1f} pp</span> vs {cur_row["sell_through_pct"]:.1f}% actual'},
+        {"label": "Leftovers / unmet demand",
+         "value": f"{int(ai_row['leftover_units'])} / {int(ai_row['unmet_waitlist_units'])}",
+         "note": f"vs {int(cur_row['leftover_units'])} / {int(cur_row['unmet_waitlist_units'])} current (105 units)"},
+    ])
+
+    ui.section("Next drop production planner", "how many units to sew")
+    p_left, p_right = st.columns([1.2, 1.3], gap="large")
+    with p_left:
+        with st.container(border=True):
+            c1, c2 = st.columns(2)
+            sel_cat = c1.selectbox("Category", forecast.CATEGORIES, index=forecast.CATEGORIES.index("Hoodie"))
+            batch_units = int(c2.number_input("Planned batch (units)", min_value=6, max_value=300,
+                                              value=forecast.DEFAULT_BATCH_UNITS[sel_cat], step=5))
+            mix_df = forecast.predict_category_mix(full_model, [sel_cat])
+            ai_shares = {s: float(mix_df[s].iloc[0]) for s in forecast.SIZES}
+            ai_alloc = forecast.apportion_units(ai_shares, batch_units)
+            cur_alloc = forecast.apportion_units(seed.SUPPLY_BY_SIZE, batch_units)
+
+            plan_cat = pd.DataFrame({
+                "Size": forecast.SIZES,
+                "AI share, %": [round(ai_shares[s] * 100, 1) for s in forecast.SIZES],
+                "AI units to sew": [ai_alloc[s] for s in forecast.SIZES],
+                "Current rule units": [cur_alloc[s] for s in forecast.SIZES],
+                "Diff": [ai_alloc[s] - cur_alloc[s] for s in forecast.SIZES],
+            })
+            show(plan_cat)
+            fig_plan = px.bar(
+                plan_cat.melt(id_vars="Size", value_vars=["AI units to sew", "Current rule units"],
+                              var_name="Plan", value_name="Units"),
+                x="Size", y="Units", color="Plan", barmode="group",
+                title=f"{sel_cat}: AI recommendation vs current rule ({batch_units} units)",
+                color_discrete_map={"AI units to sew": ui.ACCENT, "Current rule units": "#4C4C4C"},
+                category_orders={"Size": forecast.SIZES},
+            )
+            fig_plan = dark_chart(fig_plan, "units", height=290)
+            fig_plan.update_layout(showlegend=True, legend=dict(orientation="h", y=1.08, x=0, title=None))
+            st.plotly_chart(fig_plan, width="stretch")
+
+    with p_right:
+        st.markdown("**Full lineup sewing plan (all categories)**")
+        full_plan = forecast.next_drop_production_plan(full_model)
+        show(full_plan)
+        mix_all = forecast.predict_category_mix(full_model).copy()
+        for s in forecast.SIZES:
+            mix_all[s] = (mix_all[s] * 100).round(1)
+        st.markdown("**Predicted size share (%) by category**")
+        show(mix_all)
+
+    ui.section("Holdout benchmark on Drop 5 (Born To Hustle)")
+    b1, b2 = st.columns([1.15, 1], gap="large")
+    with b1:
+        show(summary_df)
+        fig_val = px.bar(
+            per_size_df.melt(id_vars="size", value_vars=["actual_demand", "current_units", "ai_units"],
+                             var_name="Series", value_name="Units"),
+            x="size", y="Units", color="Series", barmode="group",
+            title="Drop 5: True demand (sold + waitlist) vs Supply plans",
+            color_discrete_map={"actual_demand": ui.WHITE, "current_units": "#4C4C4C", "ai_units": ui.ACCENT},
+            category_orders={"size": forecast.SIZES},
+        )
+        fig_val = dark_chart(fig_val, "units", height=300)
+        fig_val.update_layout(showlegend=True, legend=dict(orientation="h", y=1.08, x=0, title=None))
+        st.plotly_chart(fig_val, width="stretch")
+    with b2:
+        ui.card(
+            "Human-in-the-loop decision",
+            '<span class="tag hot">advisory</span><span class="tag">owner approves</span>'
+            "<p><b>Why the owner still decides:</b> the AI model optimizes size ratios from past orders and "
+            "waitlist demand, while the owner adjusts final batch counts for sewing MOQs, fabric roll widths, "
+            "oversized vs. fitted cuts, season, and drop budget.</p>",
+            arrow=True,
+        )
+        ui.card(
+            "Data, method & limitations",
+            '<span class="tag">Ridge (alpha=5.0)</span><span class="tag">synthetic data</span>'
+            "<p><b>Data:</b> 491 produced apparel units + 54 waitlist entries across 5 finished drops.<br>"
+            "<b>Target:</b> uncensored demand (sold + waitlist) avoids undercounting sold-out M/S sizes.<br>"
+            "<b>Limit:</b> small synthetic sample; replace with live post-launch drop data after rollout.</p>",
+            arrow=True,
+        )
 
 
 ui.footer()
