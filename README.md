@@ -4,6 +4,8 @@ FBIS (INFT3106) endterm group project: an information system prototype for BASQA
 
 Team: Bagdat Amantay (Business Analyst / PO), Bekzat Amantay (System Designer), Dias Tursynbek (Developer), Olim Boboev (Data & AI Analyst).
 
+**Live demo:** https://fbis-streetwear-orders.streamlit.app (Streamlit Community Cloud; demo data resets when the server restarts)
+
 ## Run it
 
 ```bash
