@@ -13,7 +13,7 @@ Assumptions (team estimates, not BASQA's real figures):
 * customers mostly buy M and L, but stock was produced almost evenly
   across sizes -> M/L sell out, XS/XXL are left over (the problem
   the AI demand forecast in Part 4 addresses)
-* the new system was piloted from 1 Sep 2026: before that a manager
+* in the simulation the system starts on 1 Sep 2026: before that a manager
   confirmed orders by hand from the WhatsApp queue (hours), after that
   confirmation takes minutes
 """

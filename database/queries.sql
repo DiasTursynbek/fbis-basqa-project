@@ -3,10 +3,10 @@
 -- The Streamlit app reads this file and runs each query on the "SQL queries" page.
 -- Cancelled orders are excluded from sales figures.
 
--- Q1: How long does it take to process an order, and did it improve after the system pilot (1 Sep 2026)?
+-- Q1: How long does it take to process an order, before and with the system (simulated from 1 Sep 2026)?
 SELECT
-    CASE WHEN created_at < '2026-09-01' THEN '1. Before pilot (manual WhatsApp queue)'
-         ELSE '2. After pilot (automatic orders)' END                     AS period,
+    CASE WHEN created_at < '2026-09-01' THEN '1. Before the system (simulated)'
+         ELSE '2. With the system (simulated)' END                     AS period,
     COUNT(*)                                                             AS orders,
     ROUND(AVG((julianday(confirmed_at) - julianday(created_at)) * 24), 1) AS avg_hours_to_confirm,
     ROUND(AVG((julianday(shipped_at)   - julianday(created_at)) * 24), 1) AS avg_hours_to_ship
