@@ -15,6 +15,7 @@ a guest only sees Track my order. Look and feel: .streamlit/config.toml + ui.py 
 """
 
 import re
+import threading
 from html import escape
 
 import pandas as pd
@@ -36,9 +37,27 @@ kzt = ui.kzt
 
 
 # ---------------------------------------------------------------- helpers
-def get_conn():
+def db_ready():
+    """The demo database exists and is complete (staff logins are written last)."""
     if not core.DB_PATH.exists():
-        seed.build()
+        return False
+    try:
+        with core.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM staff").fetchone()[0] > 0
+    except Exception:
+        return False
+
+
+@st.cache_resource(show_spinner=False)
+def build_lock():
+    return threading.Lock()   # one lock per server: two visitors never build the database at once
+
+
+def get_conn():
+    if not db_ready():
+        with build_lock():
+            if not db_ready():
+                seed.build()
     return core.connect()
 
 

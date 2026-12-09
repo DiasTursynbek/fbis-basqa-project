@@ -227,3 +227,4 @@ database/basqa.db
 
 # Built WebGL effects are committed on purpose (the demo must run without Node and without internet)
 !components/effects/dist/
+database/basqa.db.building

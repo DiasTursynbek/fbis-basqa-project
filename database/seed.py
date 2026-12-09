@@ -19,6 +19,7 @@ Assumptions (team estimates, not BASQA's real figures):
 """
 
 import csv
+import os
 import random
 import sys
 from datetime import datetime, timedelta
@@ -93,9 +94,13 @@ def fmt(t: datetime) -> str:
 
 def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
     rng = random.Random(SEED)
-    if Path(db_path).exists():
-        Path(db_path).unlink()
-    conn = core.connect(db_path)
+    # Build into a temporary file and swap it in at the end, so an interrupted run
+    # (e.g. a server restart) never leaves a half-filled database behind.
+    final_path = Path(db_path)
+    tmp_path = final_path.with_name(final_path.name + ".building")
+    if tmp_path.exists():
+        tmp_path.unlink()
+    conn = core.connect(tmp_path)
     core.create_schema(conn)
 
     # --- locations -------------------------------------------------------
@@ -227,6 +232,7 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
               for t in ["customers", "drops", "products", "locations", "inventory", "orders", "order_items", "notifications"]}
     conn.close()
+    os.replace(tmp_path, final_path)
     return counts, lost_sales
 
 
