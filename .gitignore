@@ -224,3 +224,6 @@ __marimo__/
 
 # BASQA demo database (re-created by database/seed.py)
 database/basqa.db
+
+# Built WebGL effects are committed on purpose (the demo must run without Node and without internet)
+!components/effects/dist/
