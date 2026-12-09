@@ -282,7 +282,10 @@ def effect(name, height, **params):
     if st.session_state.get("effects", True) and html:
         payload = json.dumps(params, ensure_ascii=False).replace("</", "<\\/")
         html = html.replace("window.__BASQA_PARAMS__ = {};", f"window.__BASQA_PARAMS__ = {payload};", 1)
-        components.html(html, height=height)
+        if hasattr(st, "iframe"):      # Streamlit 1.5x+: components.v1.html is being removed
+            st.iframe(html, height=height)
+        else:
+            components.html(html, height=height)
         return
     if name == "hero":
         st.markdown(f'<div class="hero-fallback" style="--h:{height}px"><div class="wm">'
