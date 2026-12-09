@@ -41,7 +41,7 @@ CSS = f"""
 /* no sidebar: navigation lives in the header, like on basqa.kz */
 section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] {{ display: none !important; }}
 header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
-.block-container {{ padding-top: 1.1rem; padding-bottom: 0; max-width: 1320px; }}
+.block-container {{ padding-top: 3.6rem; padding-bottom: 0; max-width: 1320px; }}  /* room for the Streamlit Cloud toolbar */
 h1, h2, h3, h4 {{ letter-spacing: -0.01em; }}
 
 /* ---------- header ---------- */
