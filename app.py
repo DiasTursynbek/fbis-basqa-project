@@ -1,17 +1,17 @@
 """BASQA order management system: Streamlit prototype (Part 3).
 
 Run:  streamlit run app.py
-Pages:
-  1. New order      - FR-1, FR-4: order is saved and stock by size is reserved
-  2. Orders         - FR-2, FR-3: status workflow + automatic notification log
-  3. Stock          - FR-4: stock by product, size and location, low-stock alerts
-  4. Customers      - FR-5, FR-7: CRM profile, loyalty level, early-access list
-  5. SQL queries    - business questions answered with SQL
-  6. Dashboard      - FR-6: KPIs for the owner and the decisions they support
-  7. Track my order - public page: a customer checks the status with order number + phone
+Pages (menu at the top, like the basqa.kz header):
+  Dashboard      - FR-6: KPIs for the owner and the two decisions they support
+  New order      - FR-1, FR-4: catalogue, only sizes in stock can be sold, waitlist for sold-out sizes
+  Orders         - FR-2, FR-3: kanban by status, next-status button, message log
+  Stock          - FR-4: stock by product, size and location, low-stock alerts, waitlist, receiving (admin)
+  Customers      - FR-5, FR-7: CRM profile, loyalty level, early-access list
+  SQL queries    - business questions answered with SQL
+  Track my order - public page: a customer checks the status with order number + phone
 
-Staff log in with a role (NFR-2): admin sees everything, manager cannot receive stock or reset data.
-Look and feel: .streamlit/config.toml (theme) and ui.py (menu, cards, badges, timeline).
+Staff log in with a role (NFR-2): admin sees everything, manager cannot receive stock or reset data,
+a guest only sees Track my order. Look and feel: .streamlit/config.toml + ui.py + components/effects.
 """
 
 import re
@@ -25,11 +25,13 @@ import core
 import ui
 from database import seed
 
-st.set_page_config(page_title="BASQA · Order system", page_icon="◼", layout="wide")
+st.set_page_config(page_title="BASQA · Order system", page_icon="◼", layout="wide",
+                   initial_sidebar_state="collapsed")
 ui.setup()
 
-INK, ACCENT, GREY = ui.INK, ui.ACCENT, "#C9C6BC"
 SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "ONE"]
+STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "Track my order"]
+kzt = ui.kzt
 
 
 # ---------------------------------------------------------------- helpers
@@ -44,369 +46,80 @@ def q(sql, params=()):
         return pd.read_sql_query(sql, conn, params=params)
 
 
-def kzt(x):
-    return f"{int(x):,} ₸".replace(",", " ")
-
-
-def style_chart(fig, ytitle=None, height=320):
-    fig.update_layout(height=height, margin=dict(l=8, r=8, t=48, b=8), plot_bgcolor="white", paper_bgcolor="white",
-                      font=dict(family="Inter, sans-serif", color=INK, size=13),
-                      title=dict(font=dict(family="Space Grotesk, sans-serif", size=16)),
-                      yaxis_title=ytitle, xaxis_title=None, showlegend=False)
-    fig.update_yaxes(gridcolor="#EFEDE6", zeroline=False)
-    fig.update_xaxes(showgrid=False)
-    return fig
-
-
 def show(data, column_config=None, **kw):
     """st.dataframe with readable column titles ("delivery_type" -> "Delivery type")."""
     frame = getattr(data, "data", data)   # a pandas Styler keeps its DataFrame in .data
     labels = {c: c if str(c).isupper() else str(c).replace("_", " ").capitalize() for c in frame.columns}
     labels.update(column_config or {})
     kw.setdefault("width", "stretch")
-    st.dataframe(data, column_config=labels, **kw)
+    kw.setdefault("hide_index", True)
+    return st.dataframe(data, column_config=labels, **kw)
 
 
-def size_chips(stock):
-    chips = []
-    for r in stock.itertuples():
-        if r.available <= 0:
-            style = "background:#FBE3E3;color:#B91C1C"
-        elif r.available <= 2:
-            style = "background:#FDEFD5;color:#B45309"
-        else:
-            style = "background:#111;color:#fff"
-        chips.append(f'<span class="tag" style="{style}">{escape(r.size)} · {int(r.available)}</span>')
-    return "".join(chips)
+def dark_chart(fig, ytitle=None, height=320):
+    fig.update_layout(template="plotly_dark", height=height, margin=dict(l=8, r=8, t=48, b=8),
+                      plot_bgcolor=ui.BG, paper_bgcolor=ui.BG,
+                      font=dict(family="Inter Tight, sans-serif", color=ui.GREY, size=13),
+                      title=dict(font=dict(size=16, color=ui.WHITE)),
+                      yaxis_title=ytitle, xaxis_title=None, showlegend=False, bargap=0.25)
+    fig.update_yaxes(gridcolor=ui.LINE, zeroline=False)
+    fig.update_xaxes(showgrid=False, tickangle=0)
+    return fig
 
 
-# ---------------------------------------------------------------- sidebar
-ui.sidebar_brand()
-
-role = st.session_state.get("role")
-if role is None:
-    with st.sidebar.form("login"):
-        st.markdown("**Staff login**")
-        username = st.text_input("Username")
-        password = st.text_input("Password", type="password")
-        if st.form_submit_button("Log in", type="primary", width="stretch"):
-            with get_conn() as conn:
-                found = core.login(conn, username.strip(), password)
-            if found:
-                st.session_state.role, st.session_state.user = found, username.strip()
-                st.rerun()
-            st.error("Wrong username or password")
-    st.sidebar.caption("Demo: admin / admin123 · manager / manager123")
-    pages = ["Track my order"]
-else:
-    ui.sidebar_user(st.session_state.user, role)
-    pages = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "Track my order"]
-page = st.sidebar.radio("Menu", pages, label_visibility="collapsed")
-st.sidebar.divider()
-if role is not None and st.sidebar.button("Log out", width="stretch"):
-    for key in ("role", "user"):
+def logout():
+    for key in ("role", "user", "order_id"):
         st.session_state.pop(key, None)
-    st.rerun()
-if role == "admin" and st.sidebar.button("Reset demo data", width="stretch"):
-    seed.build()
-    st.sidebar.success("Database re-created")
-    st.rerun()
-st.sidebar.caption("Demo data is synthetic (illustrative), generated by database/seed.py.")
 
 
-# =================================================================== NEW ORDER
-if page == "New order":
-    ui.header("New order", "In production a paid order arrives from the Tilda website by webhook. "
-                           "Here a manager enters it by hand to show the same logic: only sizes in stock can be sold.")
-
-    if "cart" not in st.session_state:
-        st.session_state.cart = []
-
-    with st.container(border=True):
-        st.markdown("**1 · Customer and channel**")
-        customers = q("SELECT customer_id, full_name, phone, loyalty_level FROM customers ORDER BY full_name")
-        col1, col2, col3 = st.columns(3)
-        mode = col1.radio("Customer", ["Existing", "New"], horizontal=True)
-        if mode == "Existing":
-            labels = {f"{r.full_name} · {r.phone} · {r.loyalty_level}": r.customer_id for r in customers.itertuples()}
-            customer_label = col1.selectbox("Find customer", list(labels))
-            customer_id = labels[customer_label]
+# ---------------------------------------------------------------- header (menu at the top)
+role = st.session_state.get("role")
+pages = STAFF_PAGES if role else ["Track my order"]
+with st.container(key="topbar"):
+    c_logo, c_nav, c_acc = st.columns([1.3, 6, 1.6], vertical_alignment="center")
+    c_logo.markdown('<div class="wordmark">BASQA</div>', unsafe_allow_html=True)
+    page = c_nav.radio("Menu", pages, horizontal=True, key="nav", label_visibility="collapsed")
+    with c_acc.container(key="account"):
+        if role is None:
+            with st.popover("Staff login", width="stretch"):
+                with st.form("login", border=False):
+                    username = st.text_input("Username", key="login_user")
+                    password = st.text_input("Password", type="password", key="login_pass")
+                    if st.form_submit_button("Log in", type="primary", width="stretch"):
+                        with get_conn() as conn:
+                            found = core.login(conn, username.strip(), password)
+                        if found:
+                            st.session_state.role, st.session_state.user = found, username.strip()
+                            st.rerun()
+                        st.error("Wrong username or password")
+                with st.expander("Demo accounts"):
+                    st.caption("admin / admin123 · manager / manager123")
         else:
-            new_name = col1.text_input("Full name")
-            new_phone = col1.text_input("Phone (WhatsApp)", "+7 7")
-            new_city = col1.selectbox("City", list(seed.CITIES))
-            customer_id = None
-        channel = col2.selectbox("Channel", core.CHANNELS)
-        delivery = col2.selectbox("Delivery", ["Courier", "Pickup"])
-        notify = col3.selectbox("Notify by", ["WhatsApp", "Email"])
-
-    with st.container(border=True):
-        st.markdown("**2 · Add items**")
-        products = q("""SELECT p.product_id, p.name, p.price, d.name AS drop_name
-                        FROM products p JOIN drops d USING(drop_id) ORDER BY d.release_date DESC, p.name""")
-        c1, c2, c3, c4 = st.columns([3, 2, 2, 1])
-        prod_labels = [f"{r.name} · {kzt(r.price)}" for r in products.itertuples()]
-        prod_label = c1.selectbox("Product", prod_labels)
-        product = products.iloc[prod_labels.index(prod_label)]
-        locations = q("SELECT location_id, name FROM locations")
-        loc_name = c2.selectbox("Take from", locations["name"])
-        location_id = int(locations.loc[locations["name"] == loc_name, "location_id"].iloc[0])
-
-        stock = q("""SELECT size, quantity - reserved AS available FROM inventory
-                     WHERE product_id=? AND location_id=?""", (int(product.product_id), location_id))
-        stock["order"] = stock["size"].map(SIZE_ORDER.index)
-        stock = stock.sort_values("order")
-        in_stock = stock[stock["available"] > 0]
-        # The customer only sees sizes that are in stock (TO-BE process)
-        if len(stock):
-            st.markdown('<span class="muted">Available here:</span> ' + size_chips(stock), unsafe_allow_html=True)
-        else:
-            st.caption("This product is not stocked at this location.")
-        if len(in_stock):
-            size = c3.selectbox("Size", in_stock["size"])
-            max_qty = int(in_stock.loc[in_stock["size"] == size, "available"].iloc[0])
-            qty = c4.number_input("Qty", 1, max_qty, 1)
-            if st.button("Add to cart", type="primary"):
-                st.session_state.cart.append({
-                    "product_id": int(product.product_id), "name": product["name"], "size": size,
-                    "location_id": location_id, "location": loc_name, "quantity": int(qty),
-                    "price": int(product.price)})
-        else:
-            c3.warning("All sizes sold out")
-
-        # FR-4: a sold-out size can't be ordered, but the customer can wait for it
-        sold_out = stock[stock["available"] <= 0]["size"].tolist()
-        if sold_out and customer_id is not None:
-            with st.expander(f"Sold out here: {', '.join(sold_out)}. Add the customer to the waitlist"):
-                w1, w2 = st.columns([1, 2])
-                wait_size = w1.selectbox("Size to wait for", sold_out)
-                if w2.button("Notify when back in stock"):
-                    with get_conn() as conn:
-                        added = core.add_to_waitlist(conn, customer_id, int(product.product_id), wait_size)
-                    if added:
-                        st.success(f"{customer_label.split(' · ')[0]} is on the waitlist for {product['name']}, "
-                                   f"size {wait_size}.")
-                    else:
-                        st.info("This customer is already waiting for this size.")
-
-    if st.session_state.cart:
-        with st.container(border=True):
-            st.markdown("**3 · Cart and payment**")
-            cart = pd.DataFrame(st.session_state.cart)
-            cart["subtotal"] = cart["price"] * cart["quantity"]
-            show(cart[["name", "size", "location", "quantity", "price", "subtotal"]],
-                         hide_index=True, width="stretch",
-                         column_config={"price": st.column_config.NumberColumn("Price, ₸", format="localized"),
-                                        "subtotal": st.column_config.NumberColumn("Subtotal, ₸", format="localized")})
-            t1, b1, b2 = st.columns([3, 2, 1])
-            t1.markdown(f'<div class="page-title" style="font-size:1.6rem">{kzt(cart["subtotal"].sum())}</div>',
-                        unsafe_allow_html=True)
-            if b2.button("Clear cart", width="stretch"):
-                st.session_state.cart = []
-                st.rerun()
-            if b1.button("Save paid order", type="primary", width="stretch"):
-                conn = get_conn()
-                try:
-                    if customer_id is None:
-                        if not new_name.strip() or len(new_phone) < 10:
-                            st.error("Enter the new customer's name and phone")
-                            st.stop()
-                        with conn:
-                            customer_id = conn.execute(
-                                "INSERT INTO customers (full_name, phone, city, created_at) VALUES (?,?,?,?)",
-                                (new_name.strip(), new_phone.strip(), new_city, core.now())).lastrowid
-                    oid = core.create_order(conn, customer_id, channel, delivery, st.session_state.cart,
-                                            notify_channel=notify)
-                    msg = conn.execute("SELECT message FROM notifications WHERE order_id=?", (oid,)).fetchone()[0]
-                    st.session_state.cart = []
-                    st.success(f"Order #{oid} saved, stock reserved.")
-                    st.info(f"Sent to the customer by {notify}: “{msg}”")
-                except core.OutOfStock as e:
-                    st.error(f"Not saved: {e}")
-                except Exception as e:  # e.g. duplicate phone
-                    st.error(f"Not saved: {e}")
-                finally:
-                    conn.close()
-
-
-# =================================================================== ORDERS
-elif page == "Orders":
-    ui.header("Orders", "Every paid order moves along one workflow. Each step sends the customer a message, "
-                        "so nobody has to ask “where is my order?” in WhatsApp.")
-    counts = q("SELECT status, COUNT(*) AS n FROM orders GROUP BY status").set_index("status")["n"]
-    ui.kpis([{"label": s, "value": int(counts.get(s, 0)), "dark": s == "New"}
-             for s in ["New", "Confirmed", "Packed", "Shipped", "Ready for pickup"]])
-
-    statuses = list(core.WORKFLOW)
-    default = ["New", "Confirmed", "Packed", "Shipped", "Ready for pickup"]
-    chosen = st.multiselect("Show statuses", statuses, default=default)
-    if not chosen:
-        st.stop()
-    orders = q(f"""SELECT o.order_id, o.created_at, c.full_name AS customer, o.channel, o.delivery_type,
-                          o.status, o.total_amount
-                   FROM orders o JOIN customers c USING(customer_id)
-                   WHERE o.status IN ({','.join('?' * len(chosen))})
-                   ORDER BY o.created_at DESC LIMIT 300""", chosen)
-    st.caption(f"{len(orders)} orders")
-    show(orders.style.map(ui.status_style, subset=["status"]), hide_index=True, width="stretch", height=300,
-                 column_config={"order_id": st.column_config.NumberColumn("#", format="%d"),
-                                "total_amount": st.column_config.NumberColumn("Total, ₸", format="localized")})
-
-    if len(orders) == 0:
-        st.stop()
-    st.markdown("#### Process an order")
-    oid = st.selectbox("Order #", orders["order_id"])
-    order = q("SELECT * FROM orders WHERE order_id=?", (int(oid),)).iloc[0]
-    left, right = st.columns([3, 2], gap="large")
-    with left:
-        with st.container(border=True):
-            st.markdown(f"{ui.badge(order.status)} &nbsp; <b>{escape(order.delivery_type)}</b> · "
-                        f"{kzt(order.total_amount)}", unsafe_allow_html=True)
-            items = q("""SELECT p.name, oi.size, l.name AS location, oi.quantity, oi.unit_price
-                         FROM order_items oi JOIN products p USING(product_id) JOIN locations l USING(location_id)
-                         WHERE order_id=?""", (int(oid),))
-            show(items, hide_index=True, width="stretch")
-            next_steps = core.WORKFLOW[order.status]
-            if order.delivery_type == "Courier":
-                next_steps = [s for s in next_steps if s != "Ready for pickup"]
-            else:
-                next_steps = [s for s in next_steps if s != "Shipped"]
-            cols = st.columns(max(len(next_steps), 1))
-            for col, status in zip(cols, next_steps):
-                if col.button(f"→ {status}", type="secondary" if status == "Cancelled" else "primary",
-                              width="stretch"):
-                    with get_conn() as conn:
-                        core.change_status(conn, int(oid), status)
-                    st.toast(f"Order #{oid}: {status}. Customer notified.")
+            with st.popover(f"{st.session_state.user} · {role}", width="stretch"):
+                st.toggle("Visual effects", value=True, key="effects")
+                if st.button("Log out", width="stretch"):
+                    logout()
                     st.rerun()
-            if not next_steps:
-                st.caption("Final status, nothing to do.")
-    with right:
-        st.markdown("**Messages sent to the customer**")
-        log = q("SELECT sent_at, channel, message FROM notifications WHERE order_id=? ORDER BY notification_id",
-                (int(oid),))
-        for r in log.itertuples():
-            ui.message(f"{r.sent_at} · {r.channel}", r.message)
+                if role == "admin" and st.button("Reset demo data", width="stretch"):
+                    seed.build()
+                    st.session_state.pop("cart", None)
+                    st.toast("Demo database re-created")
+                    st.rerun()
 
 
-# =================================================================== STOCK
-elif page == "Stock":
-    ui.header("Stock", "Units available for sale by product, size and location (on hand minus reserved). "
-                       "Sold-out sizes can't be ordered; customers can join the waitlist instead.")
-    drops = q("SELECT name FROM drops ORDER BY release_date DESC")["name"].tolist()
-    c1, c2 = st.columns(2)
-    drop = c1.selectbox("Drop", drops)
-    loc = c2.selectbox("Location", ["All locations"] + q("SELECT name FROM locations")["name"].tolist())
-    sql = """SELECT p.name AS product, i.size, SUM(i.quantity - i.reserved) AS available
-             FROM inventory i JOIN products p USING(product_id) JOIN drops d USING(drop_id)
-             JOIN locations l USING(location_id)
-             WHERE d.name = ? {loc} GROUP BY p.name, i.size"""
-    params = [drop]
-    if loc != "All locations":
-        sql = sql.format(loc="AND l.name = ?")
-        params.append(loc)
-    else:
-        sql = sql.format(loc="")
-    data = q(sql, params)
-    table = data.pivot(index="product", columns="size", values="available")
-    table = table[[s for s in SIZE_ORDER if s in table.columns]]
-    st.markdown('<span class="tag" style="background:#FBE3E3;color:#B91C1C">sold out</span>'
-                '<span class="tag" style="background:#FDEFD5;color:#B45309">2 or fewer</span>', unsafe_allow_html=True)
-    show(
-        table.style.format("{:.0f}", na_rep="–").map(
-            lambda v: "background-color:#FBE3E3;color:#B91C1C;font-weight:600" if v == 0
-            else ("background-color:#FDEFD5;color:#B45309;font-weight:600" if v is not None and v <= 2 else "")),
-        width="stretch")
-
-    a, b = st.columns([3, 2], gap="large")
-    with a:
-        st.markdown("#### Low-stock alerts (current drops)")
-        show(q("""SELECT p.name AS product, i.size, l.name AS location, i.quantity - i.reserved AS available,
-                                 i.reserved
-                          FROM inventory i JOIN products p USING(product_id) JOIN locations l USING(location_id)
-                          JOIN drops d USING(drop_id)
-                          WHERE i.quantity - i.reserved <= 2 AND d.release_date >= '2026-09-01'
-                          ORDER BY available, product"""),
-                     hide_index=True, width="stretch", height=250)
-    with b:
-        st.markdown("#### Waitlist")
-        show(q("""SELECT p.name AS product, w.size, COUNT(*) AS waiting, MIN(substr(w.created_at, 1, 10)) AS waiting_since
-                          FROM waitlist w JOIN products p USING(product_id) JOIN drops d USING(drop_id)
-                          WHERE w.notified_at IS NULL AND d.name = ?
-                          GROUP BY p.name, w.size ORDER BY waiting DESC""", (drop,)),
-                     hide_index=True, width="stretch", height=250)
-
-    st.markdown("#### Receive stock")
-    if role != "admin":
-        st.caption("Only an admin can receive stock.")
-        st.stop()
-    inv = q("""SELECT i.inventory_id, p.name || ' · ' || i.size || ' · ' || l.name AS label
-               FROM inventory i JOIN products p USING(product_id) JOIN locations l USING(location_id)
-               JOIN drops d USING(drop_id) WHERE d.name = ? ORDER BY label""", (drop,))
-    with st.container(border=True):
-        r1, r2, r3 = st.columns([4, 1, 1], vertical_alignment="bottom")
-        target = r1.selectbox("Item", inv["label"])
-        add = r2.number_input("Units", 1, 500, 5)
-        if r3.button("Add", type="primary", width="stretch"):
-            inv_id = int(inv.loc[inv["label"] == target, "inventory_id"].iloc[0])
-            with get_conn() as conn:
-                notified = core.receive_stock(conn, inv_id, int(add))
-            st.toast(f"+{add} units: {target}" + (f". {notified} waiting customers notified." if notified else ""))
-            st.rerun()
-
-
-# =================================================================== CUSTOMERS
-elif page == "Customers":
-    ui.header("Customers", "One profile per buyer across the website, Instagram, WhatsApp and pop-ups. "
-                           "Loyalty points and level update automatically when an order is delivered.")
-    crm = q("""SELECT c.customer_id, c.full_name, c.phone, c.city, c.loyalty_level, c.loyalty_points,
-                      COUNT(o.order_id) AS orders, COALESCE(SUM(o.total_amount),0) AS total_spent,
-                      MAX(o.created_at) AS last_order
-               FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id AND o.status <> 'Cancelled'
-               GROUP BY c.customer_id ORDER BY total_spent DESC""")
-    ui.kpis([
-        {"label": "Customers", "value": len(crm), "dark": True},
-        {"label": "Gold", "value": int((crm.loyalty_level == "Gold").sum()), "note": "from 150 000 ₸"},
-        {"label": "Silver", "value": int((crm.loyalty_level == "Silver").sum()), "note": "from 50 000 ₸"},
-        {"label": "Never ordered", "value": int((crm.orders == 0).sum()), "note": "1 point per 100 ₸"},
-    ])
-
-    c1, c2 = st.columns(2)
-    level = c1.multiselect("Level", ["Gold", "Silver", "Bronze"], default=["Gold", "Silver", "Bronze"])
-    search = c2.text_input("Search name or phone")
-    view = crm[crm.loyalty_level.isin(level)]
-    if search:
-        view = view[view.full_name.str.contains(search, case=False, regex=False)
-                    | view.phone.str.contains(search, regex=False)]
-    level_colors = {"Gold": "color:#8A6100;background-color:#FCEFC7;font-weight:600",
-                    "Silver": "color:#4B5563;background-color:#ECEEF1;font-weight:600"}
-    show(view.style.map(lambda v: level_colors.get(v, ""), subset=["loyalty_level"]),
-                 hide_index=True, width="stretch", height=320,
-                 column_config={"customer_id": st.column_config.NumberColumn("#", format="%d"),
-                                "total_spent": st.column_config.NumberColumn("Total spent, ₸", format="localized")})
-
-    a, b = st.columns(2, gap="large")
-    with a:
-        st.markdown("#### Early access for the next drop (FR-7)")
-        st.caption("Gold and Silver customers who bought in the last 6 months get a personal early-access link.")
-        early = crm[(crm.loyalty_level.isin(["Gold", "Silver"])) & (crm.last_order >= "2026-06-08")]
-        show(early[["full_name", "phone", "loyalty_level", "orders", "total_spent"]],
-                     hide_index=True, width="stretch", height=260)
-    with b:
-        st.markdown("#### Customer profile")
-        pick = st.selectbox("Customer", view["full_name"] + " · " + view["phone"])
-        if pick:
-            cid = int(view.loc[(view.full_name + " · " + view.phone) == pick, "customer_id"].iloc[0])
-            hist = q("""SELECT o.order_id, o.created_at, o.status, o.channel, p.name, oi.size, oi.unit_price
-                        FROM orders o JOIN order_items oi USING(order_id) JOIN products p USING(product_id)
-                        WHERE o.customer_id=? ORDER BY o.created_at DESC""", (cid,))
-            show(hist.style.map(ui.status_style, subset=["status"]), hide_index=True, width="stretch")
-
-
-# =================================================================== TRACK MY ORDER
-elif page == "Track my order":
-    ui.header("Track my order", "No more waiting for a reply in WhatsApp. Enter your order number and the phone "
-                                "you used for the order.", eyebrow="BASQA · for customers")
+# =================================================================== TRACK MY ORDER (public)
+if page == "Track my order":
+    ui.effect("hero", 380, title="BASQA", tagline="Streetwear from Central Asia")
+    st.markdown('<div class="howto">'
+                '<div class="card"><div class="num">01</div><h4>You paid on the website</h4>'
+                '<p>Checkout on basqa.kz with Robokassa or Kaspi 0-0-12.</p></div>'
+                '<div class="card"><div class="num">02</div><h4>You got the order number</h4>'
+                '<p>It comes in WhatsApp (or by email) right after payment.</p></div>'
+                '<div class="card"><div class="num">03</div><h4>Follow the status here</h4>'
+                '<p>No need to write to a manager. Every step is shown below.</p></div></div>',
+                unsafe_allow_html=True)
+    ui.header("Track my order", "Enter your order number and the phone you used for the order.",
+              eyebrow="BASQA · for customers")
     with st.form("track"):
         t1, t2 = st.columns(2)
         number = t1.number_input("Order number", min_value=1, step=1)
@@ -432,9 +145,456 @@ elif page == "Track my order":
                 ui.timeline(steps, current, cancelled)
                 st.markdown("".join(f'<span class="tag">{escape(i["name"])} · {escape(i["size"])} × {i["quantity"]}</span>'
                                     for i in found["items"]), unsafe_allow_html=True)
-            st.markdown("#### Messages we sent you")
+            ui.section("Messages we sent you")
             for m in found["messages"]:
-                ui.message(m["sent_at"], m["message"])
+                ui.row(m["message"], ui.fmt_dt(m["sent_at"]))
+
+
+# =================================================================== DASHBOARD
+elif page == "Dashboard":
+    ui.effect("banner", 170, title="Dashboard", subtitle="Weekly review for the owner · synthetic data, 2026")
+    st.write("")
+
+    proc = q("""SELECT created_at, (julianday(shipped_at) - julianday(created_at)) * 24 AS hours
+                FROM orders WHERE shipped_at IS NOT NULL""")
+    proc["with_system"] = proc.created_at >= "2026-09-01"   # simulated start of the system
+    before_h = proc.loc[~proc.with_system, "hours"].mean()
+    after_h = proc.loc[proc.with_system, "hours"].mean()
+
+    sell = q("""WITH sold AS (SELECT p.drop_id, SUM(oi.quantity) s FROM order_items oi
+                  JOIN orders o ON o.order_id=oi.order_id AND o.status<>'Cancelled'
+                  JOIN products p USING(product_id) GROUP BY p.drop_id),
+                 left_ AS (SELECT p.drop_id, SUM(i.quantity-i.reserved) a FROM inventory i
+                  JOIN products p USING(product_id) GROUP BY p.drop_id)
+                SELECT d.name AS drop_name, d.release_date, 100.0*s/(s+a) AS sell_through
+                FROM drops d JOIN sold USING(drop_id) JOIN left_ USING(drop_id) ORDER BY d.release_date""")
+    avg_sell = sell.sell_through.iloc[:-1].mean()   # finished drops (the newest one is still selling)
+
+    so = q("""SELECT size, 100.0*SUM(av=0)/COUNT(*) AS rate FROM
+              (SELECT product_id, size, SUM(quantity-reserved) av FROM inventory GROUP BY product_id, size)
+              WHERE size <> 'ONE' GROUP BY size""")
+    total_so = q("""SELECT 100.0*SUM(av=0)/COUNT(*) FROM
+                    (SELECT product_id, size, SUM(quantity-reserved) av FROM inventory GROUP BY product_id, size)""").iloc[0, 0]
+    rep = q("""SELECT 100.0*SUM(n>=2)/COUNT(*) AS rate FROM
+               (SELECT customer_id, COUNT(*) n FROM orders WHERE status<>'Cancelled' GROUP BY customer_id)""").iloc[0, 0]
+    rev = q("""SELECT channel, SUM(total_amount) AS revenue FROM orders WHERE status<>'Cancelled'
+               GROUP BY channel ORDER BY revenue DESC""")
+    open_orders = q("SELECT COUNT(*) FROM orders WHERE status IN ('New','Confirmed','Packed')").iloc[0, 0]
+
+    ui.kpis([
+        {"label": "Order processing time", "value": f"{after_h:.0f} h", "accent": True,
+         "note": f'<span class="good">{after_h - before_h:+.0f} h</span> vs before the system (simulated)'},
+        {"label": "Sell-through per drop", "value": f"{avg_sell:.0f}%", "note": "finished drops, sold ÷ produced"},
+        {"label": "Stock-out rate", "value": f"{total_so:.0f}%", "note": "product sizes with 0 units"},
+        {"label": "Repeat customers", "value": f"{rep:.0f}%", "note": "buyers with 2+ orders"},
+        {"label": "Revenue 2026", "value": f"{rev.revenue.sum() / 1e6:.1f} M ₸", "note": "non-cancelled orders"},
+        {"label": "Open orders", "value": int(open_orders), "note": "New, Confirmed, Packed"},
+    ])
+
+    c1, c2 = st.columns(2, gap="medium")
+    proc["month"] = proc.created_at.str[:7]
+    monthly = proc.groupby(["month", "with_system"], as_index=False)["hours"].mean().sort_values("month")
+    monthly["label"] = pd.to_datetime(monthly.month).dt.strftime("%b")
+    fig = px.bar(monthly, x="label", y="hours", color="with_system", title="Order processing time by month, hours",
+                 color_discrete_map={False: "#4C4C4C", True: ui.WHITE},
+                 category_orders={"label": monthly.label.tolist()})
+    start_x = (monthly.month < "2026-09").sum() - 0.5   # between Aug and Sep
+    fig.add_vline(x=start_x, line_dash="dot", line_color=ui.ACCENT)
+    fig.add_annotation(x=start_x, y=monthly.hours.max(), text=" system from Sep (simulated)", showarrow=False,
+                       xanchor="left", font=dict(color=ui.ACCENT))
+    c1.plotly_chart(dark_chart(fig, "hours"), width="stretch")
+
+    newest = sell.drop_name.iloc[-1]
+    best = sell.iloc[:-1].sell_through.max()
+    sell["kind"] = ["current" if d == newest else ("best" if v == best else "finished")
+                    for d, v in zip(sell.drop_name, sell.sell_through)]
+    fig = px.bar(sell, x="drop_name", y="sell_through", color="kind", title="Sell-through per drop, %",
+                 color_discrete_map={"finished": ui.WHITE, "best": ui.ACCENT, "current": "#4C4C4C"},
+                 text=sell.sell_through.round(0).astype(int).astype(str) + "%",
+                 category_orders={"drop_name": sell.drop_name.tolist()})
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    c2.plotly_chart(dark_chart(fig, "%"), width="stretch")
+
+    c3, c4 = st.columns(2, gap="medium")
+    worst = so.rate.max()
+    so["kind"] = so.rate.eq(worst).map({True: "worst", False: "other"})
+    fig = px.bar(so, x="size", y="rate", color="kind", title="Stock-out rate by size, %",
+                 color_discrete_map={"worst": ui.ACCENT, "other": ui.WHITE},
+                 text=so.rate.round(0).astype(int).astype(str) + "%",
+                 category_orders={"size": [s for s in SIZE_ORDER if s in set(so["size"])]})
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    c3.plotly_chart(dark_chart(fig, "%"), width="stretch")
+
+    rev["share"] = (100 * rev.revenue / rev.revenue.sum()).round(0).astype(int).astype(str) + "%"
+    rev["kind"] = ["top" if i == 0 else "other" for i in range(len(rev))]
+    fig = px.bar(rev.sort_values("revenue"), x="revenue", y="channel", orientation="h", color="kind",
+                 title="Revenue by channel, ₸", color_discrete_map={"top": ui.ACCENT, "other": ui.WHITE}, text="share")
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    fig = dark_chart(fig)
+    fig.update_xaxes(gridcolor=ui.LINE, range=[0, rev.revenue.max() * 1.15])
+    c4.plotly_chart(fig, width="stretch")
+
+    ui.section("Decisions this dashboard supports")
+    d1, d2 = st.columns(2, gap="medium")
+    with d1:
+        ui.card("Which sizes to restock or move this week",
+                '<span class="tag hot">operational</span><span class="tag">structured</span>'
+                "<p><b>Who:</b> manager, every day or week<br><b>Data:</b> stock-out rate by size, low-stock alerts "
+                "(Q3, Q7)<br><b>Rule:</b> 2 or fewer units at the pickup point → move from the warehouse; "
+                "sold out everywhere → restock list.</p>", arrow=True)
+    with d2:
+        ui.card("How many of each size to produce for the next drop",
+                '<span class="tag hot">managerial</span><span class="tag">semi-structured</span>'
+                "<p><b>Who:</b> owner with the production partner, before each drop<br><b>Data:</b> sell-through, "
+                "size share, stock-outs (Q2, Q3, Q8) + AI forecast (Part 4)<br><b>Why semi-structured:</b> the data "
+                "gives the size mix, but the owner also judges design, season and budget.</p>", arrow=True)
+
+
+# =================================================================== NEW ORDER
+elif page == "New order":
+    ui.header("New order", "Pick the customer, add items from the catalogue and save the paid order. "
+                           "Only sizes in stock can be sold.", req="FR-1 · FR-4")
+    if "cart" not in st.session_state:
+        st.session_state.cart = []
+
+    with st.container(border=True):
+        customers = q("SELECT customer_id, full_name, phone, loyalty_level FROM customers ORDER BY full_name")
+        col1, col2, col3, col4 = st.columns([2.4, 1, 1, 1])
+        mode = col1.radio("Customer", ["Existing", "New"], horizontal=True)
+        if mode == "Existing":
+            labels = {f"{r.full_name} · {r.phone} · {r.loyalty_level}": r.customer_id for r in customers.itertuples()}
+            customer_label = col1.selectbox("Find customer", list(labels))
+            customer_id = labels[customer_label]
+        else:
+            n1, n2, n3 = col1.columns(3)
+            new_name = n1.text_input("Full name")
+            new_phone = n2.text_input("Phone (WhatsApp)", "+7 7")
+            new_city = n3.selectbox("City", list(seed.CITIES))
+            customer_id = None
+        channel = col2.selectbox("Channel", core.CHANNELS)
+        delivery = col3.selectbox("Delivery", ["Courier", "Pickup"])
+        notify = col4.selectbox("Notify by", ["WhatsApp", "Email"])
+
+    cat, cart_col = st.columns([3, 1.15], gap="large")
+    with cat:
+        f1, f2 = st.columns(2)
+        drops = q("SELECT drop_id, name FROM drops ORDER BY release_date DESC")
+        drop_name = f1.selectbox("Drop", drops["name"])
+        locations = q("SELECT location_id, name FROM locations")
+        loc_name = f2.selectbox("Take from", locations["name"])
+        location_id = int(locations.loc[locations["name"] == loc_name, "location_id"].iloc[0])
+
+        products = q("""SELECT p.product_id, p.name, p.category, p.price, d.name AS drop_name
+                        FROM products p JOIN drops d USING(drop_id) WHERE d.name = ? ORDER BY p.price DESC""",
+                     (drop_name,))
+        stock = q("""SELECT i.product_id, i.size, i.quantity - i.reserved AS available FROM inventory i
+                     JOIN products p USING(product_id) JOIN drops d USING(drop_id)
+                     WHERE d.name = ? AND i.location_id = ?""", (drop_name, location_id))
+        cols = st.columns(4)
+        for idx, prod in enumerate(products.itertuples()):
+            sizes = stock[stock.product_id == prod.product_id].copy()
+            sizes["o"] = sizes["size"].map(SIZE_ORDER.index)
+            sizes = sizes.sort_values("o")
+            chips = "".join(
+                f'<span class="chip {"out" if r.available <= 0 else ("low" if r.available <= 2 else "")}">'
+                f'{escape(r.size)} {max(int(r.available), 0)}</span>' for r in sizes.itertuples())
+            with cols[idx % 4]:
+                st.markdown(f'<div class="product"><div class="ph"><div class="cat">{escape(prod.category)}</div>'
+                            f'<div class="drop">{escape(prod.drop_name)}</div></div>'
+                            f'<div class="name">{escape(prod.name)}</div>'
+                            f'<div class="slogan">BasqaStateofMind. Another Vision.</div>'
+                            f'<div class="price">{kzt(prod.price)}</div>{chips or "<span class=muted>not stocked here</span>"}'
+                            f'</div>', unsafe_allow_html=True)
+                in_stock = sizes[sizes.available > 0]["size"].tolist()
+                if in_stock:
+                    size = st.selectbox("Size", in_stock, key=f"size_{prod.product_id}", label_visibility="collapsed")
+                    if st.button("Add", key=f"add_{prod.product_id}", type="primary", width="stretch"):
+                        st.session_state.cart.append({
+                            "product_id": int(prod.product_id), "name": prod.name, "size": size,
+                            "location_id": location_id, "location": loc_name, "quantity": 1,
+                            "price": int(prod.price)})
+                        st.rerun()
+                else:
+                    st.caption("Sold out here")
+                sold_out = sizes[sizes.available <= 0]["size"].tolist()
+                if sold_out and customer_id is not None:
+                    with st.popover("Join waitlist", width="stretch"):
+                        wait_size = st.selectbox("Size to wait for", sold_out, key=f"wait_{prod.product_id}")
+                        if st.button("Notify when back", key=f"waitbtn_{prod.product_id}"):
+                            with get_conn() as conn:
+                                added = core.add_to_waitlist(conn, customer_id, int(prod.product_id), wait_size)
+                            if added:
+                                st.success(f"{customer_label.split(' · ')[0]} is on the waitlist for "
+                                           f"{prod.name}, size {wait_size}.")
+                            else:
+                                st.info("This customer is already waiting for this size.")
+                st.write("")
+
+    with cart_col:
+        with st.container(border=True, key="cart"):
+            st.markdown("**Cart**")
+            cart = st.session_state.cart
+            if not cart:
+                st.caption("Empty. Add items from the catalogue.")
+            for i, it in enumerate(cart):
+                a, b = st.columns([4, 1], vertical_alignment="center")
+                a.markdown(f'<div style="font-size:.85rem"><b>{escape(it["name"]).upper()}</b><br>'
+                           f'<span class="muted">{escape(it["size"])} · {escape(it["location"])}</span><br>'
+                           f'{kzt(it["price"] * it["quantity"])}</div>', unsafe_allow_html=True)
+                if b.button("✕", key=f"rm_{i}", type="tertiary"):
+                    cart.pop(i)
+                    st.rerun()
+            if cart:
+                total = sum(it["price"] * it["quantity"] for it in cart)
+                st.markdown(f'<div class="page-title" style="font-size:1.7rem">{kzt(total)}</div>',
+                            unsafe_allow_html=True)
+                if st.button("Save paid order", type="primary", width="stretch"):
+                    conn = get_conn()
+                    try:
+                        if customer_id is None:
+                            if not new_name.strip() or len(new_phone) < 10:
+                                st.error("Enter the new customer's name and phone")
+                                st.stop()
+                            with conn:
+                                customer_id = conn.execute(
+                                    "INSERT INTO customers (full_name, phone, city, created_at) VALUES (?,?,?,?)",
+                                    (new_name.strip(), new_phone.strip(), new_city, core.now())).lastrowid
+                        oid = core.create_order(conn, customer_id, channel, delivery, cart, notify_channel=notify)
+                        msg = conn.execute("SELECT message FROM notifications WHERE order_id=?", (oid,)).fetchone()[0]
+                        st.session_state.cart = []
+                        st.session_state.order_id = oid
+                        st.success(f"Order #{oid} saved, stock reserved.")
+                        st.info(f"Sent to the customer by {notify}: “{msg}”")
+                    except core.OutOfStock as e:
+                        st.error(f"Not saved: {e}")
+                    except Exception as e:  # e.g. duplicate phone
+                        st.error(f"Not saved: {e}")
+                    finally:
+                        conn.close()
+                if st.button("Clear cart", width="stretch"):
+                    st.session_state.cart = []
+                    st.rerun()
+
+
+# =================================================================== ORDERS
+elif page == "Orders":
+    ui.header("Orders", "Every paid order moves along one workflow. Each step sends the customer a message.",
+              req="FR-2 · FR-3")
+    lanes = [("New", ["New"]), ("Confirmed", ["Confirmed"]), ("Packed", ["Packed"]),
+             ("Shipped / pickup", ["Shipped", "Ready for pickup"]), ("Delivered", ["Delivered"])]
+    allo = q("""SELECT o.order_id, o.created_at, c.full_name AS customer, o.channel, o.delivery_type, o.status,
+                       o.total_amount FROM orders o JOIN customers c USING(customer_id)
+                ORDER BY o.created_at DESC""")
+    open_ids = allo[allo.status.isin(["New", "Confirmed", "Packed"])].order_id
+    if "order_id" not in st.session_state or st.session_state.order_id not in set(allo.order_id):
+        st.session_state.order_id = int(open_ids.iloc[0]) if len(open_ids) else int(allo.order_id.iloc[0])
+
+    lane_cols = st.columns(len(lanes), gap="small")
+    for (title, statuses), col in zip(lanes, lane_cols):
+        sub = allo[allo.status.isin(statuses)]
+        with col:
+            st.markdown(f'<div class="lane-title{" hot" if title == "New" else ""}"><span>{title}</span>'
+                        f'<span>{len(sub)}</span></div>', unsafe_allow_html=True)
+            for r in sub.head(6).itertuples():
+                sel = " sel" if r.order_id == st.session_state.order_id else ""
+                st.markdown(f'<div class="ocard{sel}"><div class="top"><span>#{r.order_id}</span>'
+                            f'<span>{kzt(r.total_amount)}</span></div><div>{escape(r.customer)}</div>'
+                            f'<div class="sub">{escape(r.channel)} · {escape(r.delivery_type)} · '
+                            f'{ui.fmt_dt(r.created_at)}</div></div>', unsafe_allow_html=True)
+                if st.button("Open →", key=f"open_{r.order_id}", type="tertiary"):
+                    st.session_state.order_id = int(r.order_id)
+                    st.rerun()
+            if sub.empty:
+                st.caption("No orders here")
+            if len(sub) > 6:
+                st.caption(f"+{len(sub) - 6} more")
+
+    st.write("")
+    f1, _ = st.columns([1, 3])
+    picked = f1.number_input("Open order #", min_value=1, step=1, value=int(st.session_state.order_id))
+    if picked != st.session_state.order_id and picked in set(allo.order_id):
+        st.session_state.order_id = int(picked)
+    oid = int(st.session_state.order_id)
+    order = q("SELECT o.*, c.full_name, c.phone FROM orders o JOIN customers c USING(customer_id) WHERE order_id=?",
+              (oid,)).iloc[0]
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        with st.container(border=True):
+            st.markdown(f'<div class="page-title" style="font-size:1.6rem">Order #{oid} {ui.badge(order.status)}</div>'
+                        f'<div class="muted">{escape(order.full_name)} · {escape(order.phone)} · '
+                        f'{escape(order.delivery_type)} · {kzt(order.total_amount)}</div>', unsafe_allow_html=True)
+            items = q("""SELECT p.name AS product, oi.size, l.name AS location, oi.quantity, oi.unit_price
+                         FROM order_items oi JOIN products p USING(product_id) JOIN locations l USING(location_id)
+                         WHERE order_id=?""", (oid,))
+            show(items, {"unit_price": st.column_config.NumberColumn("Price, ₸", format="localized")})
+            next_steps = core.WORKFLOW[order.status]
+            if order.delivery_type == "Courier":
+                next_steps = [s for s in next_steps if s != "Ready for pickup"]
+            else:
+                next_steps = [s for s in next_steps if s != "Shipped"]
+            forward = [s for s in next_steps if s != "Cancelled"]
+            b1, b2 = st.columns([3, 1])
+            for status in forward:
+                if b1.button(f"→ {status}", type="primary", width="stretch"):
+                    with get_conn() as conn:
+                        core.change_status(conn, oid, status)
+                    st.toast(f"Order #{oid}: {status}. Customer notified.")
+                    st.rerun()
+            if "Cancelled" in next_steps and b2.button("Cancel", width="stretch"):
+                with get_conn() as conn:
+                    core.change_status(conn, oid, "Cancelled")
+                st.toast(f"Order #{oid} cancelled. Stock released.")
+                st.rerun()
+            if not next_steps:
+                st.caption("Final status, nothing to do.")
+    with right:
+        ui.section("Messages to the customer")
+        log = q("SELECT sent_at, channel, message FROM notifications WHERE order_id=? ORDER BY notification_id",
+                (oid,))
+        for r in log.itertuples():
+            ui.row(r.message, f"{ui.fmt_dt(r.sent_at)} · {r.channel}")
+
+
+# =================================================================== STOCK
+elif page == "Stock":
+    ui.header("Stock", "Units available for sale by product, size and location (on hand minus reserved).", req="FR-4")
+    drops = q("SELECT name FROM drops ORDER BY release_date DESC")["name"].tolist()
+    c1, c2 = st.columns(2)
+    drop = c1.selectbox("Drop", drops)
+    loc = c2.selectbox("Location", ["All locations"] + q("SELECT name FROM locations")["name"].tolist())
+    sql = """SELECT p.name AS product, i.size, SUM(i.quantity - i.reserved) AS available
+             FROM inventory i JOIN products p USING(product_id) JOIN drops d USING(drop_id)
+             JOIN locations l USING(location_id)
+             WHERE d.name = ? {loc} GROUP BY p.name, i.size"""
+    params = [drop]
+    if loc != "All locations":
+        sql = sql.format(loc="AND l.name = ?")
+        params.append(loc)
+    else:
+        sql = sql.format(loc="")
+    data = q(sql, params)
+    table = data.pivot(index="product", columns="size", values="available")
+    sizes = [s for s in SIZE_ORDER if s in table.columns]
+    rows = []
+    for product, r in table[sizes].iterrows():
+        cells = []
+        for s in sizes:
+            v = r[s]
+            if pd.isna(v):
+                cells.append('<td class="ok">–</td>')
+            else:
+                cls = "out" if v <= 0 else ("low" if v <= 2 else "ok")
+                cells.append(f'<td class="{cls}">{int(v)}</td>')
+        rows.append(f"<tr><td>{escape(product)}</td>{''.join(cells)}</tr>")
+    st.markdown(f'<div class="scroll"><table class="heat"><tr><th>Product</th>{"".join(f"<th>{s}</th>" for s in sizes)}'
+                f'</tr>{"".join(rows)}</table></div>'
+                '<div style="margin-top:8px"><span class="tag out">sold out</span><span class="tag low">2 or fewer</span></div>',
+                unsafe_allow_html=True)
+
+    a, b = st.columns([3, 2], gap="large")
+    with a:
+        ui.section("Low-stock alerts", "current drops")
+        alerts = q("""SELECT p.name AS product, i.size, l.name AS location, i.quantity - i.reserved AS available
+                      FROM inventory i JOIN products p USING(product_id) JOIN locations l USING(location_id)
+                      JOIN drops d USING(drop_id)
+                      WHERE i.quantity - i.reserved <= 2 AND d.release_date >= '2026-09-01'
+                      ORDER BY available, product""")
+        for r in alerts.head(8).itertuples():
+            ui.row(f"{r.product} · {r.size} — {r.available} left", r.location, calm=r.available > 0)
+        if len(alerts) > 8:
+            with st.expander(f"All {len(alerts)} alerts"):
+                show(alerts)
+    with b:
+        ui.section("Waitlist", drop)
+        wait = q("""SELECT p.name AS product, w.size, COUNT(*) AS waiting, MIN(w.created_at) AS since
+                    FROM waitlist w JOIN products p USING(product_id) JOIN drops d USING(drop_id)
+                    WHERE w.notified_at IS NULL AND d.name = ?
+                    GROUP BY p.name, w.size ORDER BY waiting DESC""", (drop,))
+        if wait.empty:
+            st.caption("Nobody is waiting for this drop.")
+        for r in wait.itertuples():
+            ui.row(f"{r.product} · {r.size} — {r.waiting} waiting", f"since {ui.fmt_dt(r.since)}")
+
+    ui.section("Receive stock", "admin")
+    if role != "admin":
+        st.caption("Only an admin can receive stock.")
+    else:
+        inv = q("""SELECT i.inventory_id, p.name || ' · ' || i.size || ' · ' || l.name AS label
+                   FROM inventory i JOIN products p USING(product_id) JOIN locations l USING(location_id)
+                   JOIN drops d USING(drop_id) WHERE d.name = ? ORDER BY label""", (drop,))
+        with st.container(border=True):
+            r1, r2, r3 = st.columns([4, 1, 1], vertical_alignment="bottom")
+            target = r1.selectbox("Item", inv["label"])
+            add = r2.number_input("Units", 1, 500, 5)
+            if r3.button("Add", type="primary", width="stretch"):
+                inv_id = int(inv.loc[inv["label"] == target, "inventory_id"].iloc[0])
+                with get_conn() as conn:
+                    notified = core.receive_stock(conn, inv_id, int(add))
+                st.toast(f"+{add} units: {target}" + (f". {notified} waiting customers notified." if notified else ""))
+                st.rerun()
+
+
+# =================================================================== CUSTOMERS
+elif page == "Customers":
+    ui.header("Customers", "One profile per buyer across the website, Instagram, WhatsApp and pop-ups.",
+              req="FR-5 · FR-7")
+    crm = q("""SELECT c.customer_id, c.full_name, c.phone, c.city, c.loyalty_level, c.loyalty_points,
+                      COUNT(o.order_id) AS orders, COALESCE(SUM(o.total_amount),0) AS total_spent,
+                      MAX(o.created_at) AS last_order
+               FROM customers c LEFT JOIN orders o ON o.customer_id = c.customer_id AND o.status <> 'Cancelled'
+               GROUP BY c.customer_id ORDER BY total_spent DESC""")
+    ui.kpis([
+        {"label": "Customers", "value": len(crm), "accent": True},
+        {"label": "Gold", "value": int((crm.loyalty_level == "Gold").sum()), "note": "from 150 000 ₸"},
+        {"label": "Silver", "value": int((crm.loyalty_level == "Silver").sum()), "note": "from 50 000 ₸"},
+        {"label": "Never ordered", "value": int((crm.orders == 0).sum()), "note": "1 point per 100 ₸"},
+    ])
+    c1, c2 = st.columns(2)
+    level = c1.multiselect("Level", ["Gold", "Silver", "Bronze"], default=["Gold", "Silver", "Bronze"])
+    search = c2.text_input("Search name or phone")
+    view = crm[crm.loyalty_level.isin(level)]
+    if search:
+        view = view[view.full_name.str.contains(search, case=False, regex=False)
+                    | view.phone.str.contains(search, regex=False)]
+    view = view.reset_index(drop=True)
+
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.caption("Select a row to open the profile.")
+        event = show(view[["full_name", "phone", "city", "loyalty_level", "orders", "total_spent"]], height=380,
+                     column_config={"total_spent": st.column_config.NumberColumn("Total spent, ₸", format="localized"),
+                                    "loyalty_level": "Level"},
+                     on_select="rerun", selection_mode="single-row", key="crm_table")
+    with right:
+        chosen = event.selection.rows if event is not None and hasattr(event, "selection") else []
+        if len(view):
+            c = view.iloc[chosen[0] if chosen else 0]
+            with st.container(border=True):
+                st.markdown(f'<div class="page-title" style="font-size:1.5rem">{escape(c.full_name)}'
+                            f'<span class="tag hot">{escape(c.loyalty_level)}</span></div>'
+                            f'<div class="muted">{escape(c.phone)} · {escape(c.city)}</div>', unsafe_allow_html=True)
+                ui.kpis([{"label": "Points", "value": int(c.loyalty_points)},
+                         {"label": "Orders", "value": int(c.orders)},
+                         {"label": "Spent", "value": kzt(c.total_spent)}], small=True)
+                hist = q("""SELECT o.order_id, substr(o.created_at, 1, 10) AS date, o.status, o.total_amount,
+                                   GROUP_CONCAT(p.name || ' (' || oi.size || ')', ', ') AS items
+                            FROM orders o JOIN order_items oi USING(order_id) JOIN products p USING(product_id)
+                            WHERE o.customer_id=? GROUP BY o.order_id ORDER BY o.created_at DESC""",
+                         (int(c.customer_id),))
+                show(hist, {"order_id": st.column_config.NumberColumn("#", format="%d"),
+                            "total_amount": st.column_config.NumberColumn("Total, ₸", format="localized"),
+                            "items": st.column_config.TextColumn("Items", width="large")})
+
+    ui.section("Early access for the next drop", "FR-7")
+    st.caption("Gold and Silver customers who bought in the last 6 months get a personal early-access link.")
+    early = crm[(crm.loyalty_level.isin(["Gold", "Silver"])) & (crm.last_order >= "2026-06-08")]
+    ecols = st.columns(4)
+    for i, r in enumerate(early.head(8).itertuples()):
+        with ecols[i % 4]:
+            ui.card(r.full_name, f'<span class="tag hot">{escape(r.loyalty_level)}</span>'
+                                 f'<p>{int(r.orders)} orders · {kzt(r.total_spent)}</p>', arrow=True)
+    if len(early) > 8:
+        st.caption(f"+{len(early) - 8} more customers on the list")
 
 
 # =================================================================== SQL
@@ -446,113 +606,9 @@ elif page == "SQL queries":
     for num, question, sql in queries:
         with st.expander(f"**{num}.** {question}", expanded=(num == "Q1")):
             st.code(sql, language="sql")
-            show(q(sql), hide_index=True, width="stretch")
+            show(q(sql))
 
 
-# =================================================================== DASHBOARD
-else:
-    ui.header("Dashboard", "Weekly review for the owner: operations, drops and customers (FR-6). "
-                           "Synthetic demo dataset, January to December 2026.")
-
-    # ---- KPI 1: processing time (after pilot) ----
-    proc = q("""SELECT created_at, (julianday(shipped_at) - julianday(created_at)) * 24 AS hours
-                FROM orders WHERE shipped_at IS NOT NULL""")
-    proc["after"] = proc.created_at >= "2026-09-01"
-    before_h = proc.loc[~proc.after, "hours"].mean()
-    after_h = proc.loc[proc.after, "hours"].mean()
-
-    # ---- KPI 2: sell-through of the last finished drop ----
-    sell = q("""WITH sold AS (SELECT p.drop_id, SUM(oi.quantity) s FROM order_items oi
-                  JOIN orders o ON o.order_id=oi.order_id AND o.status<>'Cancelled'
-                  JOIN products p USING(product_id) GROUP BY p.drop_id),
-                 left_ AS (SELECT p.drop_id, SUM(i.quantity-i.reserved) a FROM inventory i
-                  JOIN products p USING(product_id) GROUP BY p.drop_id)
-                SELECT d.name AS drop_name, d.release_date, 100.0*s/(s+a) AS sell_through
-                FROM drops d JOIN sold USING(drop_id) JOIN left_ USING(drop_id) ORDER BY d.release_date""")
-    avg_sell = sell.sell_through.iloc[:-1].mean()   # finished drops (exclude the newest)
-
-    # ---- KPI 3: stock-out rate by size ----
-    so = q("""SELECT size, 100.0*SUM(av=0)/COUNT(*) AS rate FROM
-              (SELECT product_id, size, SUM(quantity-reserved) av FROM inventory GROUP BY product_id, size)
-              WHERE size <> 'ONE' GROUP BY size""")
-    so["o"] = so["size"].map(SIZE_ORDER.index)
-    so = so.sort_values("o")
-    total_so = q("""SELECT 100.0*SUM(av=0)/COUNT(*) FROM
-                    (SELECT product_id, size, SUM(quantity-reserved) av FROM inventory GROUP BY product_id, size)""").iloc[0, 0]
-
-    # ---- KPI 4: repeat customers ----
-    rep = q("""SELECT 100.0*SUM(n>=2)/COUNT(*) AS rate FROM
-               (SELECT customer_id, COUNT(*) n FROM orders WHERE status<>'Cancelled' GROUP BY customer_id)""").iloc[0, 0]
-
-    # ---- KPI 5: revenue by channel ----
-    rev = q("""SELECT channel, SUM(total_amount) AS revenue FROM orders WHERE status<>'Cancelled'
-               GROUP BY channel ORDER BY revenue DESC""")
-
-    # ---- KPI 6: open orders today ----
-    open_orders = q("""SELECT COUNT(*) FROM orders WHERE status IN ('New','Confirmed','Packed')""").iloc[0, 0]
-
-    diff = after_h - before_h
-    ui.kpis([
-        {"label": "Order processing time", "value": f"{after_h:.0f} h", "dark": True,
-         "note": f'<span class="good">{diff:+.0f} h</span> vs before the system (simulated)'},
-        {"label": "Sell-through per drop", "value": f"{avg_sell:.0f}%", "note": "finished drops, sold ÷ produced"},
-        {"label": "Stock-out rate", "value": f"{total_so:.0f}%", "note": "product-sizes with 0 units"},
-        {"label": "Repeat customers", "value": f"{rep:.0f}%", "note": "buyers with 2+ orders"},
-        {"label": "Revenue 2026", "value": f"{rev.revenue.sum() / 1e6:.1f} M ₸", "note": "non-cancelled orders"},
-        {"label": "Open orders", "value": int(open_orders), "note": "New, Confirmed, Packed"},
-    ])
-
-    c1, c2 = st.columns(2)
-    proc["month"] = proc.created_at.str[:7]
-    monthly = proc.groupby(["month", "after"], as_index=False)["hours"].mean()
-    monthly["label"] = pd.to_datetime(monthly.month).dt.strftime("%b")
-    fig = px.bar(monthly, x="label", y="hours", color="after", title="Order processing time by month, hours",
-                 color_discrete_map={False: GREY, True: INK})
-    fig.update_xaxes(type="category")
-    pilot_x = (monthly.month < "2026-09").sum() - 0.5   # between Aug and Sep bars
-    fig.update_xaxes(tickangle=0)
-    fig.add_vline(x=pilot_x, line_dash="dot", line_color=ACCENT)
-    fig.add_annotation(x=pilot_x, y=monthly.hours.max(), text=" system from 1 Sep (simulated)", showarrow=False,
-                       xanchor="left", font=dict(color=ACCENT))
-    c1.plotly_chart(style_chart(fig, "hours"), width="stretch")
-
-    newest = sell.drop_name.iloc[-1]
-    fig = px.bar(sell, x="drop_name", y="sell_through", title="Sell-through per drop, %",
-                 color=sell.drop_name.eq(newest).map({True: "current", False: "finished"}),
-                 color_discrete_map={"finished": INK, "current": GREY},
-                 text=sell.sell_through.round(0).astype(int).astype(str) + "%")
-    fig.update_traces(textposition="outside", cliponaxis=False)
-    c2.plotly_chart(style_chart(fig, "%"), width="stretch")
-
-    c3, c4 = st.columns(2)
-    worst = so.rate.max()
-    fig = px.bar(so, x="size", y="rate", title="Stock-out rate by size, %",
-                 color=so.rate.eq(worst).map({True: "worst", False: "other"}),
-                 color_discrete_map={"worst": ACCENT, "other": INK},
-                 text=so.rate.round(0).astype(int).astype(str) + "%")
-    fig.update_traces(textposition="outside", cliponaxis=False)
-    c3.plotly_chart(style_chart(fig, "%"), width="stretch")
-
-    rev["share"] = (100 * rev.revenue / rev.revenue.sum()).round(0).astype(int).astype(str) + "%"
-    fig = px.bar(rev.sort_values("revenue"), x="revenue", y="channel", orientation="h",
-                 title="Revenue by channel, ₸", color_discrete_sequence=[INK], text="share")
-    fig.update_traces(textposition="outside", cliponaxis=False)
-    fig = style_chart(fig)
-    fig.update_xaxes(gridcolor="#EFEDE6", range=[0, rev.revenue.max() * 1.15])
-    fig.update_yaxes(showgrid=False)
-    c4.plotly_chart(fig, width="stretch")
-
-    st.markdown("#### Decisions this dashboard supports")
-    d1, d2 = st.columns(2)
-    with d1:
-        ui.card("1 · Which sizes to restock or move this week",
-                '<span class="tag">operational</span><span class="tag">structured</span>'
-                "<p><b>Who:</b> manager, every day / week<br><b>Data:</b> stock-out rate by size, low-stock alerts "
-                "(Q3, Q7)<br><b>Rule:</b> 2 or fewer units at the pickup point → move from the warehouse; "
-                "sold out everywhere → restock list.</p>")
-    with d2:
-        ui.card("2 · How many of each size to produce for the next drop",
-                '<span class="tag">managerial (tactical)</span><span class="tag">semi-structured</span>'
-                "<p><b>Who:</b> owner with the production partner, before each drop<br><b>Data:</b> sell-through, "
-                "size share, stock-outs (Q2, Q3, Q8) + AI forecast (Part 4)<br><b>Why semi-structured:</b> data "
-                "gives the size mix, but the owner also judges design, season and budget.</p>")
+ui.footer()
+if role is None:
+    st.toggle("Visual effects", value=True, key="effects")
