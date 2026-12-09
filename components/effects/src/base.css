@@ -1,0 +1,198 @@
+@import './fonts.css';
+
+:root {
+  --bg: #080808;
+  --card-1: #111111;
+  --card-2: #1b1b1b;
+  --card-3: #292929;
+  --text: #ffffff;
+  --text-2: #bdbdbd;
+  --text-3: #838383;
+  --accent: #fe572a;
+  --font-display: 'Unbounded', 'Arial Black', system-ui, sans-serif;
+  --font-body: 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+.bq-root {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  isolation: isolate;
+}
+
+.bq-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.bq-layer canvas {
+  display: block;
+}
+
+/* Static fallback background: same palette, no WebGL. */
+.bq-static-hero {
+  background:
+    radial-gradient(60% 85% at 78% 55%, rgba(254, 87, 42, 0.5) 0%, rgba(254, 87, 42, 0.12) 45%, rgba(254, 87, 42, 0) 70%),
+    radial-gradient(50% 70% at 12% 15%, rgba(41, 41, 41, 0.9) 0%, rgba(41, 41, 41, 0) 70%),
+    linear-gradient(135deg, #111111 0%, #080808 55%, #1b1b1b 100%);
+}
+
+.bq-static-banner {
+  background:
+    radial-gradient(45% 140% at 92% 75%, rgba(254, 87, 42, 0.32) 0%, rgba(254, 87, 42, 0.06) 50%, rgba(254, 87, 42, 0) 75%),
+    linear-gradient(110deg, #111111 0%, #080808 55%, #111111 100%);
+}
+
+/* Darkening veil over the live gradient so text stays readable. */
+.bq-veil-hero {
+  background:
+    radial-gradient(70% 60% at 50% 50%, rgba(8, 8, 8, 0.15) 0%, rgba(8, 8, 8, 0.55) 100%),
+    linear-gradient(180deg, rgba(8, 8, 8, 0) 60%, rgba(8, 8, 8, 0.6) 100%);
+  pointer-events: none;
+}
+
+.bq-veil-banner {
+  background:
+    linear-gradient(90deg, rgba(8, 8, 8, 0.72) 0%, rgba(8, 8, 8, 0.35) 55%, rgba(8, 8, 8, 0.15) 100%),
+    linear-gradient(180deg, rgba(8, 8, 8, 0) 40%, rgba(8, 8, 8, 0.55) 100%);
+  pointer-events: none;
+}
+
+.bq-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- hero ---------- */
+.bq-hero-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  z-index: 2;
+}
+
+.bq-wordmark-metal {
+  width: min(88%, 980px);
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+
+.bq-wordmark-metal.is-ready {
+  opacity: 1;
+}
+
+.bq-wordmark-text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  /* compensate the trailing letter-spacing so the word is optically centred */
+  margin-right: -0.14em;
+  color: var(--text);
+  line-height: 1;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.bq-glass-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0;
+  color: var(--text-2);
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bq-glass-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  background: var(--accent);
+}
+
+/* ---------- banner ---------- */
+.bq-banner-text {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 24px;
+  z-index: 2;
+}
+
+.bq-banner-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 40px;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bq-banner-subtitle {
+  margin: 10px 0 0;
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 560px) {
+  .bq-banner-title { font-size: 28px; }
+  .bq-banner-subtitle { font-size: 14px; }
+  .bq-glass-pill { font-size: 12px; letter-spacing: 0.12em; }
+}

@@ -1,29 +1,37 @@
 [client]
 toolbarMode = "minimal"
+showSidebarNavigation = false
 
 [browser]
 gatherUsageStats = false
 
-[theme]
-base = "light"
-primaryColor = "#111111"
-backgroundColor = "#F7F6F2"
-secondaryBackgroundColor = "#EFEDE6"
-textColor = "#111111"
-borderColor = "#E2DFD6"
-showWidgetBorder = true
-font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
-headingFontWeights = [700, 600, 600, 600, 600, 600]
-baseRadius = "10px"
-buttonRadius = "8px"
-metricValueFontWeight = 700
-dataframeHeaderBackgroundColor = "#EFEDE6"
-chartCategoricalColors = ["#111111", "#E8590C", "#8C8A84", "#C9C6BC", "#5C5A55"]
+[server]
+# serves ./static (self-hosted fonts, so the demo works without internet)
+enableStaticServing = true
 
-[theme.sidebar]
-backgroundColor = "#111111"
-secondaryBackgroundColor = "#1E1E1E"
-textColor = "#F7F6F2"
-primaryColor = "#E8590C"
-borderColor = "#2C2C2C"
+# Dark theme in the style of basqa.kz: near-black, square corners, one orange accent
+[theme]
+base = "dark"
+primaryColor = "#FE572A"
+backgroundColor = "#080808"
+secondaryBackgroundColor = "#111111"
+textColor = "#FFFFFF"
+borderColor = "#292929"
+showWidgetBorder = true
+font = "Inter Tight"
+headingFont = "Inter Tight"
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+baseRadius = "0px"
+buttonRadius = "0px"
+dataframeHeaderBackgroundColor = "#1B1B1B"
+chartCategoricalColors = ["#FFFFFF", "#FE572A", "#838383", "#BDBDBD", "#292929"]
+
+[[theme.fontFaces]]
+family = "Inter Tight"
+url = "app/static/fonts/InterTight-latin-wght-normal.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "Unbounded"
+url = "app/static/fonts/Unbounded-latin-wght-normal.woff2"
+weight = "200 900"
