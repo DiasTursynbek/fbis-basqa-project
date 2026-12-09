@@ -12,7 +12,7 @@ python database/seed.py      # creates database/basqa.db + data/*.csv (optional:
 streamlit run app.py
 ```
 
-Open http://localhost:8501 and log in from the sidebar:
+Open http://localhost:8501 and log in with the **Staff login** button in the top right:
 
 | Login | Password | Can do |
 |---|---|---|
@@ -21,7 +21,7 @@ Open http://localhost:8501 and log in from the sidebar:
 
 Without logging in, a visitor only sees **Track my order** (order number + phone).
 
-Run the tests (business rules on a temporary database + every page for every role):
+Run the tests (business rules on a temporary database, every page for every role, and the whole demo flow):
 
 ```bash
 python -m unittest discover tests
@@ -32,14 +32,16 @@ python -m unittest discover tests
 | Path | What it is |
 |---|---|
 | `app.py` | Streamlit app: Dashboard, New order, Orders, Stock, Customers, SQL queries, Track my order; staff login |
-| `ui.py`, `.streamlit/config.toml` | Look and feel: BASQA theme (fonts, colours), menu, KPI cards, status badges, order timeline |
+| `ui.py`, `.streamlit/config.toml` | Look and feel in the style of basqa.kz: dark theme, Inter Tight, square corners, orange accent; header menu, KPI cards, catalogue cards, kanban, order timeline, footer |
+| `components/effects/` | WebGL effects (ShaderGradient background, liquid-metal BASQA logo) built into single HTML files in `dist/`; the app falls back to CSS if they are off or missing |
+| `static/fonts/` | Inter Tight and Unbounded served locally (SIL OFL), so the demo works without internet |
 | `core.py` | Business rules: create order + reserve stock, status workflow + notifications, loyalty, staff login, order tracking, waitlist |
 | `database/schema.sql` | 10 tables: the 8 from the Part 2 ERD + `staff` and `waitlist` |
 | `database/seed.py` | Generates the synthetic dataset (fixed random seed, same data every time) |
 | `database/queries.sql` | 8 SQL queries that answer business questions |
 | `data/*.csv` | The dataset exported as CSV (3,695 records) |
 | `screenshots/` | Dashboard and page screenshots for the report |
-| `tests/` | Automatic tests: `test_core.py` (business rules), `test_app.py` (pages and roles) |
+| `tests/` | Automatic tests: `test_core.py` (business rules), `test_app.py` (pages, roles, demo flow) |
 | `docs/diagrams/` | System architecture (`.drawio` to edit in app.diagrams.net, `.png` for the report) |
 | `docs/part3_prototype.md` | Part 3 write-up: features, dataset, queries, KPIs, decisions, demo script |
 
@@ -55,3 +57,12 @@ python -m unittest discover tests
 8. **Waitlist for sold-out sizes** (FR-4). When an admin receives stock, everyone waiting for that size is notified.
 
 The dataset is synthetic and illustrative (prices and drops from basqa.kz, volumes are team assumptions).
+There was no real pilot: "before / with the system" in the dashboard and in Q1 are simulated.
+
+## Visual effects
+
+The guest screen and the dashboard banner use WebGL effects (see `components/effects/README.md`).
+The built files in `components/effects/dist/` are committed, so nobody needs Node to run the app.
+If the defense laptop is slow, switch **Visual effects** off (account menu, or at the bottom of the guest page):
+the app then shows the same design with CSS only. No BASQA photos or logo files are used: the wordmark is
+set in the Unbounded font and products are shown as dark placeholders.
