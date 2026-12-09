@@ -31,7 +31,7 @@ python -m unittest discover tests
 
 | Path | What it is |
 |---|---|
-| `app.py` | Streamlit app: Dashboard, New order, Orders, Stock, Customers, SQL queries, Track my order; staff login |
+| `app.py` | Streamlit app: Dashboard, New order, Orders, Stock, Customers, SQL queries, AI forecast, Track my order; staff login |
 | `ui.py`, `.streamlit/config.toml` | Look and feel in the style of basqa.kz: dark theme, Inter Tight, square corners, orange accent; header menu, KPI cards, catalogue cards, kanban, order timeline, footer |
 | `components/effects/` | WebGL effects (ShaderGradient background, liquid-metal BASQA logo) built into single HTML files in `dist/`; the app falls back to CSS if they are off or missing |
 | `static/fonts/` | Inter Tight and Unbounded served locally (SIL OFL), so the demo works without internet |
@@ -44,6 +44,8 @@ python -m unittest discover tests
 | `tests/` | Automatic tests: `test_core.py` (business rules), `test_app.py` (pages, roles, demo flow) |
 | `docs/diagrams/` | System architecture (`.drawio` to edit in app.diagrams.net, `.png` for the report) |
 | `docs/part3_prototype.md` | Part 3 write-up: features, dataset, queries, KPIs, decisions, demo script |
+| `ai/` | Part 4 AI size-level demand forecast (`forecast.py`, `size_forecast.ipynb`, HTML export, charts) |
+| `docs/part4/` | Part 4 report (`BASQA_Part4_AI_and_Change.pdf`) and Slide 6 materials |
 
 ## Features (Part 3)
 
@@ -55,6 +57,7 @@ python -m unittest discover tests
 6. **Staff login with roles** (NFR-2). Passwords are stored only as salted hashes.
 7. **Track my order** for customers: status, timeline and messages by order number + phone, so they don't have to ask in WhatsApp.
 8. **Waitlist for sold-out sizes** (FR-4). When an admin receives stock, everyone waiting for that size is notified.
+9. **AI size-level demand forecast** (Part 4, DSS). Ridge regression trained on sales + waitlist demand recommends the XS–XXL sewing mix per category for the next drop.
 
 The dataset is synthetic and illustrative (prices and drops from basqa.kz, volumes are team assumptions).
 There was no real pilot: "before / with the system" in the dashboard and in Q1 are simulated.
