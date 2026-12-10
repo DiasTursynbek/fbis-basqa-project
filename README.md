@@ -21,7 +21,7 @@ Open http://localhost:8501 and log in with the **Staff login** button in the top
 | admin | admin123 | everything, incl. receiving stock and **Reset demo data** (re-creates the database for a clean demo) |
 | manager | manager123 | orders, customers, dashboard, SQL; no stock receiving, no reset |
 
-Without logging in, a visitor only sees **Track my order** (order number + phone).
+Without logging in, a visitor sees only the customer pages: **Shop** (payment is simulated) and **Track my order** (order number + phone).
 
 Run the tests (business rules on a temporary database, every page for every role, and the whole demo flow):
 
@@ -59,6 +59,7 @@ python -m unittest discover tests
 6. **Staff login with roles** (NFR-2). Passwords are stored only as salted hashes.
 7. **Track my order** for customers: status, timeline and messages by order number + phone, so they don't have to ask in WhatsApp.
 8. **Waitlist for sold-out sizes** (FR-4). When an admin receives stock, everyone waiting for that size is notified.
+9. **Shop for customers** (TO-BE checkout from Part 2). A guest picks an item, sees only sizes in stock, pays (payment is simulated) and gets an order number for Track my order.
 9. **AI size-level demand forecast** (Part 4, DSS). Ridge regression trained on sales + waitlist demand recommends the XS–XXL sewing mix per category for the next drop.
 
 The dataset is synthetic and illustrative (prices and drops from basqa.kz, volumes are team assumptions).

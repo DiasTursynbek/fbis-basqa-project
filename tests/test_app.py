@@ -35,7 +35,7 @@ class AppTestCase(unittest.TestCase):
     def test_visitor_sees_only_tracking(self):
         at = open_app()
         self.assertFalse(at.exception)
-        self.assertEqual(at.radio(key="nav").options, ["Track my order"])
+        self.assertEqual(at.radio(key="nav").options, ["Shop", "Track my order"])   # no staff pages
 
     def test_login_form(self):
         at = open_app()
@@ -61,6 +61,7 @@ class AppTestCase(unittest.TestCase):
             row = conn.execute("""SELECT o.order_id, c.phone FROM orders o JOIN customers c USING(customer_id)
                                   WHERE o.status = 'Delivered' LIMIT 1""").fetchone()
         at = open_app()
+        at.radio(key="nav").set_value("Track my order").run()
         at.number_input[0].set_value(row["order_id"])
         next(t for t in at.text_input if t.label == "Phone").input(row["phone"])
         button(at, "Check status").click().run()
@@ -112,10 +113,39 @@ class DemoFlowTest(unittest.TestCase):
         self.assertEqual(row["status"], "Packed")
 
         guest = open_app()
+        guest.radio(key="nav").set_value("Track my order").run()
         guest.number_input[0].set_value(oid)
         next(t for t in guest.text_input if t.label == "Phone").input(row["phone"])
         button(guest, "Check status").click().run()
         self.assertIn("Packed", guest.subheader[0].value)
+
+
+    def test_customer_buys_in_shop(self):
+        guest = open_app()                                   # Shop is the guest's first page
+        self.assertFalse(guest.exception)
+        button(guest, "Add to bag").click().run()
+        self.assertEqual(len(guest.session_state["shop_cart"]), 1)
+        next(t for t in guest.text_input if t.label == "Full name").input("Shop Tester")
+        next(t for t in guest.text_input if t.label == "Phone (WhatsApp)").input("+7 700 123 4567")
+        button(guest, "Pay (simulated)").click().run()
+        self.assertFalse(guest.exception)
+        oid = guest.session_state["shop_last"]["order"]
+        self.assertEqual(guest.session_state["shop_cart"], [])
+        with core.connect() as conn:
+            row = conn.execute("SELECT channel, status FROM orders WHERE order_id=?", (oid,)).fetchone()
+        self.assertEqual((row["channel"], row["status"]), ("Website", "New"))
+        guest.radio(key="nav").set_value("Track my order").run()
+        guest.number_input[0].set_value(oid)
+        next(t for t in guest.text_input if t.label == "Phone").input("+77001234567")
+        button(guest, "Check status").click().run()
+        self.assertIn("New", guest.subheader[0].value)
+
+    def test_shop_needs_name_and_phone(self):
+        guest = open_app()
+        button(guest, "Add to bag").click().run()
+        button(guest, "Pay (simulated)").click().run()
+        self.assertTrue(guest.error)
+        self.assertNotIn("shop_last", guest.session_state)
 
 
 if __name__ == "__main__":

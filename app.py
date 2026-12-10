@@ -9,6 +9,7 @@ Pages (menu at the top, like the basqa.kz header):
   Customers      - FR-5, FR-7: CRM profile, loyalty level, early-access list
   SQL queries    - business questions answered with SQL
   Track my order - public page: a customer checks the status with order number + phone
+  Shop           - public page: a customer buys online (payment is simulated), as in the TO-BE process
 
 Staff log in with a role (NFR-2): admin sees everything, manager cannot receive stock or reset data,
 a guest only sees Track my order. Look and feel: .streamlit/config.toml + ui.py + components/effects.
@@ -94,7 +95,7 @@ def logout():
 
 # ---------------------------------------------------------------- header (menu at the top)
 role = st.session_state.get("role")
-pages = STAFF_PAGES if role else ["Track my order"]
+pages = STAFF_PAGES if role else ["Shop", "Track my order"]
 with st.container(key="topbar"):
     c_logo, c_nav, c_acc = st.columns([1.3, 6, 1.6], vertical_alignment="center")
     c_logo.markdown('<div class="wordmark">BASQA</div>', unsafe_allow_html=True)
@@ -127,8 +128,106 @@ with st.container(key="topbar"):
                     st.rerun()
 
 
+# =================================================================== SHOP (public, TO-BE checkout)
+if page == "Shop":
+    ui.effect("hero", 300, title="BASQA", tagline="Streetwear from Central Asia")
+    ui.header("Shop", "Choose an item: only sizes in stock can be bought. Payment is simulated in this prototype; "
+                      "on the real site it goes through Robokassa or Kaspi 0-0-12.", eyebrow="BASQA · for customers")
+    if "shop_cart" not in st.session_state:
+        st.session_state.shop_cart = []
+    f1, f2 = st.columns(2)
+    drops = q("SELECT name FROM drops ORDER BY release_date DESC")["name"].tolist()
+    drop_name = f1.selectbox("Drop", drops, key="shop_drop")
+    delivery = f2.radio("Delivery", ["Courier", "Pickup"], horizontal=True, key="shop_delivery",
+                        captions=["from the warehouse, 1–3 days", "Zheltoksan 168A, 11:00–22:00"])
+    loc_type = "Warehouse" if delivery == "Courier" else "Pickup point"
+    loc = q("SELECT location_id, name FROM locations WHERE location_type = ?", (loc_type,)).iloc[0]
+    if st.session_state.shop_cart and st.session_state.shop_cart[0]["location_id"] != int(loc.location_id):
+        st.session_state.shop_cart = []      # stock depends on delivery type: start the bag again
+        st.toast("Bag cleared: stock differs for courier and pickup")
+
+    products = q("""SELECT p.product_id, p.name, p.category, p.price, d.name AS drop_name
+                    FROM products p JOIN drops d USING(drop_id) WHERE d.name = ? ORDER BY p.price DESC""",
+                 (drop_name,))
+    stock = q("""SELECT product_id, size, quantity - reserved AS available FROM inventory
+                 WHERE location_id = ?""", (int(loc.location_id),))
+    shop_col, bag_col = st.columns([3, 1.2], gap="large")
+    with shop_col:
+        cols = st.columns(3)
+        for idx, prod in enumerate(products.itertuples()):
+            sizes = stock[stock.product_id == prod.product_id].copy()
+            in_bag = [it for it in st.session_state.shop_cart if it["product_id"] == prod.product_id]
+            for it in in_bag:                                   # what is already in the bag is not available
+                sizes.loc[sizes["size"] == it["size"], "available"] -= it["quantity"]
+            sizes["o"] = sizes["size"].map(SIZE_ORDER.index)
+            sizes = sizes.sort_values("o")
+            chips = "".join(
+                f'<span class="chip {"out" if r.available <= 0 else ("low" if r.available <= 2 else "")}">'
+                f'{escape(r.size)}</span>' for r in sizes.itertuples())
+            with cols[idx % 3]:
+                st.markdown(f'<div class="product"><div class="ph"><div class="cat">{escape(prod.category)}</div>'
+                            f'<div class="drop">{escape(prod.drop_name)}</div></div>'
+                            f'<div class="name">{escape(prod.name)}</div>'
+                            f'<div class="slogan">BasqaStateofMind. Another Vision.</div>'
+                            f'<div class="price">{kzt(prod.price)}</div>{chips}</div>', unsafe_allow_html=True)
+                in_stock = sizes[sizes.available > 0]["size"].tolist()
+                if in_stock:
+                    size = st.selectbox("Size", in_stock, key=f"shop_size_{prod.product_id}",
+                                        label_visibility="collapsed")
+                    if st.button("Add to bag", key=f"shop_add_{prod.product_id}", type="primary", width="stretch"):
+                        st.session_state.shop_cart.append({
+                            "product_id": int(prod.product_id), "name": prod.name, "size": size,
+                            "location_id": int(loc.location_id), "quantity": 1, "price": int(prod.price)})
+                        st.rerun()
+                else:
+                    st.caption("Sold out")
+                st.write("")
+
+    with bag_col:
+        with st.container(border=True, key="bag"):
+            st.markdown("**Your bag**")
+            bag = st.session_state.shop_cart
+            if not bag:
+                st.caption("Empty. Pick a size and add an item.")
+            for i, it in enumerate(bag):
+                a, b = st.columns([4, 1], vertical_alignment="center")
+                a.markdown(f'<div style="font-size:.85rem"><b>{escape(it["name"]).upper()}</b><br>'
+                           f'<span class="muted">size {escape(it["size"])}</span><br>{kzt(it["price"])}</div>',
+                           unsafe_allow_html=True)
+                if b.button("✕", key=f"shop_rm_{i}", type="tertiary"):
+                    bag.pop(i)
+                    st.rerun()
+            if bag:
+                total = sum(it["price"] * it["quantity"] for it in bag)
+                st.markdown(f'<div class="page-title" style="font-size:1.7rem">{kzt(total)}</div>',
+                            unsafe_allow_html=True)
+                with st.form("checkout", border=False):
+                    name = st.text_input("Full name", max_chars=80)
+                    phone = st.text_input("Phone (WhatsApp)", placeholder="+7 7__ ___ ____", max_chars=20)
+                    city = st.selectbox("City", list(seed.CITIES))
+                    pay = st.radio("Payment", ["Card (Robokassa)", "Kaspi 0-0-12"])
+                    paid = st.form_submit_button("Pay (simulated)", type="primary", width="stretch")
+                if paid:
+                    conn = get_conn()
+                    try:
+                        cid = core.find_or_create_customer(conn, name, phone, city)
+                        oid = core.create_order(conn, cid, "Website", delivery, bag)
+                        st.session_state.shop_cart = []
+                        st.session_state.shop_last = {"order": oid, "phone": phone.strip()}
+                        st.rerun()
+                    except (ValueError, core.OutOfStock) as e:
+                        st.error(str(e))
+                    finally:
+                        conn.close()
+        last = st.session_state.get("shop_last")
+        if last:
+            st.success(f"Paid! Order #{last['order']} is saved and your sizes are reserved. "
+                       f"We sent the order number to WhatsApp.")
+            st.caption(f"Follow it on Track my order with number {last['order']} and phone {last['phone']}.")
+
+
 # =================================================================== TRACK MY ORDER (public)
-if page == "Track my order":
+elif page == "Track my order":
     ui.effect("hero", 380, title="BASQA", tagline="Streetwear from Central Asia")
     st.markdown('<div class="howto">'
                 '<div class="card"><div class="num">01</div><h4>You paid on the website</h4>'

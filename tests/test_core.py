@@ -126,6 +126,17 @@ class CoreTest(unittest.TestCase):
         self.assertIsNone(core.track_order(self.conn, oid, ""))
         self.assertIsNone(core.track_order(self.conn, 999_999, "+7 700 000 0001"))
 
+    # ---------------------------------------------------------------- online checkout
+    def test_find_or_create_customer_reuses_phone(self):
+        same = core.find_or_create_customer(self.conn, "Other Name", "+7-700-000-00-01", "Almaty")
+        self.assertEqual(same, self.customer)                 # same phone, different spaces -> same profile
+        new = core.find_or_create_customer(self.conn, "New Buyer", "+7 700 555 1234", "Astana")
+        self.assertNotEqual(new, self.customer)
+        with self.assertRaises(ValueError):
+            core.find_or_create_customer(self.conn, "No Phone", "123", "Almaty")
+        with self.assertRaises(ValueError):
+            core.find_or_create_customer(self.conn, " ", "+7 700 555 9999", "Almaty")
+
     # ---------------------------------------------------------------- waitlist (FR-4)
     def test_waitlist_is_notified_when_stock_arrives(self):
         row = self.conn.execute("SELECT * FROM inventory WHERE quantity - reserved = 0 LIMIT 1").fetchone()
