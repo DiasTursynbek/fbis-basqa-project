@@ -134,6 +134,11 @@ h1, h2, h3, h4 {{ letter-spacing: -0.01em; }}
 .product .ph .drop {{ font-family: 'Unbounded', sans-serif; font-weight: 600; font-size: 1.25rem; letter-spacing: .08em;
                      color: {WHITE}; text-transform: uppercase; line-height: 1.1; }}
 .product .ph .cat {{ color: {DIM}; font-size: .72rem; letter-spacing: .16em; text-transform: uppercase; }}
+.product .ph {{ position: relative; overflow: hidden; }}
+.product .ph svg {{ position: absolute; inset: 0; width: 100%; height: 100%; }}
+.product .ph .cat, .product .ph .drop {{ position: relative; z-index: 1; }}
+.product .ph:hover svg .garment {{ transform: translateY(-4px); }}
+.product .ph svg .garment {{ transition: transform .25s ease; }}
 .product .name {{ font-weight: 500; font-size: 1rem; text-transform: uppercase; margin-top: 10px; letter-spacing: .02em; }}
 .product .slogan {{ color: {DIM}; font-size: .72rem; }}
 .product .price {{ color: {ACCENT_SOFT}; font-weight: 600; margin: 4px 0 6px; white-space: nowrap; }}
@@ -193,6 +198,74 @@ iframe[title="st.iframe"], iframe[title="streamlit_components_v1.html"] {{ displ
 
 def setup():
     st.markdown(CSS, unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- product images
+# Our own flat garment drawings (no BASQA photos are used). viewBox 300 x 400 = the 3:4 card.
+DROP_COLORS = {          # one colourway per drop
+    "Zaman": "#1d1d1f", "Alem": "#e8e2d4", "Basqa Qala": "#4a5a43",
+    "Club": "#7a2230", "Born To Hustle": "#26364f", "Dala": "#b38b5d",
+}
+GARMENTS = {
+    "T-shirt": ("M96 112 L58 128 L26 186 L66 206 L88 174 L88 340 L212 340 L212 174 L234 206 L274 186 "
+                "L242 128 L204 112 C194 134 174 144 150 144 C126 144 106 134 96 112 Z",
+                "M96 112 C106 134 126 144 150 144 C174 144 194 134 204 112"),
+    "Sweatshirt": ("M94 112 L58 130 L30 286 L64 294 L88 188 L88 344 L212 344 L212 188 L236 294 L270 286 "
+                   "L242 130 L206 112 C196 132 176 140 150 140 C124 140 104 132 94 112 Z",
+                   "M94 112 C104 132 124 140 150 140 C176 140 196 132 206 112 M88 330 L212 330 "
+                   "M33 270 L63 277 M267 270 L237 277"),
+    "Hoodie": ("M94 116 L58 134 L30 290 L64 298 L88 192 L88 348 L212 348 L212 192 L236 298 L270 290 "
+               "L242 134 L206 116 C210 70 186 52 150 52 C114 52 90 70 94 116 Z",
+               "M104 118 C104 80 122 66 150 66 C178 66 196 80 196 118 C186 136 168 142 150 142 C132 142 114 136 104 118 Z "
+               "M140 142 L136 190 M160 142 L164 190 M112 262 L188 262 L200 312 L100 312 Z M88 334 L212 334 "
+               "M33 274 L63 281 M267 274 L237 281"),
+    "Bomber": ("M90 116 L54 134 L28 280 L62 288 L86 192 L86 330 L214 330 L214 192 L238 288 L272 280 "
+               "L246 134 L210 116 C198 128 178 132 150 132 C122 132 102 128 90 116 Z",
+               "M90 116 C102 128 122 132 150 132 C178 132 198 128 210 116 M150 132 L150 330 M86 314 L214 314 "
+               "M31 264 L61 271 M269 264 L239 271 M224 160 L240 156 L244 176 L228 180 Z"),
+    "Pants": ("M98 70 L202 70 L218 350 L166 350 L150 168 L134 350 L82 350 Z",
+              "M98 86 L202 86 M150 86 L150 168 M104 86 C112 112 128 118 140 116 M196 86 C188 112 172 118 160 116"),
+    "Cap": ("M84 240 C84 170 118 140 150 140 C182 140 216 170 216 240 Z "
+            "M200 232 C236 226 266 234 276 248 C254 260 216 258 188 248 Z",
+            "M150 140 L150 240 M116 152 C126 182 128 212 126 240 M184 152 C174 182 172 212 174 240 "
+            "M84 228 L216 228 M146 140 C146 134 154 134 154 140"),
+    "Bottle": ("M134 70 L166 70 L166 92 L172 100 L172 112 C192 120 196 132 196 150 L196 326 C196 342 184 350 168 350 "
+               "L132 350 C116 350 104 342 104 326 L104 150 C104 132 108 120 128 112 L128 100 L134 92 Z",
+               "M104 190 L196 190 M104 280 L196 280 M134 92 L166 92"),
+}
+PRINT_Y = {"T-shirt": 190, "Sweatshirt": 192, "Hoodie": 214, "Bomber": 182, "Pants": None, "Cap": 206, "Bottle": 240}
+
+
+def _shade(hex_color, amount):
+    """Lighten (amount > 0) or darken (amount < 0) a #rrggbb colour."""
+    c = [int(hex_color[i:i + 2], 16) for i in (1, 3, 5)]
+    c = [round(v + (255 - v) * amount) if amount > 0 else round(v * (1 + amount)) for v in c]
+    return "#" + "".join(f"{max(0, min(255, v)):02x}" for v in c)
+
+
+def product_image(category, drop, uid):
+    """Inline SVG of the garment in the drop's colour (uid keeps gradient ids unique on the page)."""
+    color = DROP_COLORS.get(drop, "#2a2a2a")
+    shape, details = GARMENTS.get(category, GARMENTS["T-shirt"])
+    light = sum(int(color[i:i + 2], 16) for i in (1, 3, 5)) > 450
+    line = _shade(color, -0.35) if light else _shade(color, 0.22)
+    ink = "#111111" if light else "#f5f2ea"
+    y = PRINT_Y.get(category)
+    word = (f'<text x="150" y="{y}" text-anchor="middle" font-family="Unbounded, Arial Black, sans-serif" '
+            f'font-weight="700" font-size="{13 if category in ("Cap", "Bottle") else 15}" letter-spacing="3" '
+            f'fill="{ink}" opacity=".9">BASQA</text>') if y else ""
+    g = f"g{uid}"
+    return (f'<svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true">'
+            f'<defs><radialGradient id="bg{g}" cx="50%" cy="38%" r="70%"><stop offset="0" stop-color="#363636"/>'
+            f'<stop offset="1" stop-color="#0b0b0b"/></radialGradient>'
+            f'<linearGradient id="fl{g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{_shade(color, .12)}"/>'
+            f'<stop offset="1" stop-color="{_shade(color, -.22)}"/></linearGradient></defs>'
+            f'<rect width="300" height="400" fill="url(#bg{g})"/>'
+            f'<ellipse cx="150" cy="342" rx="92" ry="10" fill="#000" opacity=".45"/>'
+            f'<g class="garment" transform="translate(0 -16)">'
+            f'<path d="{shape}" fill="url(#fl{g})" stroke="{line}" stroke-width="2.2" stroke-linejoin="round"/>'
+            f'<path d="{details}" fill="none" stroke="{line}" stroke-width="2" stroke-linecap="round" '
+            f'stroke-linejoin="round" opacity=".85"/>{word}</g></svg>')
 
 
 def kzt(x):

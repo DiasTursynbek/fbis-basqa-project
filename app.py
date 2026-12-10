@@ -165,7 +165,8 @@ if page == "Shop":
                 f'<span class="chip {"out" if r.available <= 0 else ("low" if r.available <= 2 else "")}">'
                 f'{escape(r.size)}</span>' for r in sizes.itertuples())
             with cols[idx % 3]:
-                st.markdown(f'<div class="product"><div class="ph"><div class="cat">{escape(prod.category)}</div>'
+                st.markdown(f'<div class="product"><div class="ph">{ui.product_image(prod.category, prod.drop_name, prod.product_id)}'
+                            f'<div class="cat">{escape(prod.category)}</div>'
                             f'<div class="drop">{escape(prod.drop_name)}</div></div>'
                             f'<div class="name">{escape(prod.name)}</div>'
                             f'<div class="slogan">BasqaStateofMind. Another Vision.</div>'
@@ -418,7 +419,8 @@ elif page == "New order":
                 f'<span class="chip {"out" if r.available <= 0 else ("low" if r.available <= 2 else "")}">'
                 f'{escape(r.size)} {max(int(r.available), 0)}</span>' for r in sizes.itertuples())
             with cols[idx % 4]:
-                st.markdown(f'<div class="product"><div class="ph"><div class="cat">{escape(prod.category)}</div>'
+                st.markdown(f'<div class="product"><div class="ph">{ui.product_image(prod.category, prod.drop_name, prod.product_id)}'
+                            f'<div class="cat">{escape(prod.category)}</div>'
                             f'<div class="drop">{escape(prod.drop_name)}</div></div>'
                             f'<div class="name">{escape(prod.name)}</div>'
                             f'<div class="slogan">BasqaStateofMind. Another Vision.</div>'
