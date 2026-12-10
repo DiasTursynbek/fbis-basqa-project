@@ -68,8 +68,9 @@ def now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def connect(path: Path = DB_PATH) -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    # DB_PATH is read at call time, so tests can point the app at a copy of the database
+    conn = sqlite3.connect(path or DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -230,6 +231,22 @@ def track_order(conn, order_id, phone):
     messages = conn.execute("SELECT sent_at, message FROM notifications WHERE order_id=? ORDER BY notification_id",
                             (order_id,)).fetchall()
     return {"order": order, "items": items, "messages": messages}
+
+
+def find_or_create_customer(conn, full_name, phone, city, email=None) -> int:
+    """Online checkout: reuse the customer with the same phone (spaces and dashes ignored) or create one."""
+    wanted = digits(phone)
+    if len(wanted) < 10:
+        raise ValueError("Enter a valid phone number")
+    if not full_name.strip():
+        raise ValueError("Enter your name")
+    for row in conn.execute("SELECT customer_id, phone FROM customers"):
+        if digits(row["phone"]) == wanted:
+            return row["customer_id"]
+    with conn:
+        return conn.execute(
+            "INSERT INTO customers (full_name, phone, email, city, created_at) VALUES (?,?,?,?,?)",
+            (full_name.strip()[:80], phone.strip()[:20], (email or "").strip()[:80] or None, city, now())).lastrowid
 
 
 # ---------------------------------------------------------------- waitlist (FR-4)
