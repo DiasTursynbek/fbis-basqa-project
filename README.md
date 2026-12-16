@@ -1,12 +1,15 @@
-# BASQA information system: prototype
+# BASQA information system
 
-FBIS (INFT3106) endterm group project: an information system prototype for BASQA, a Kazakh streetwear online shop. Order and stock management, SQL analytics, BI dashboard and AI demand forecasting (Python, Streamlit, SQLite).
+FBIS (INFT3106) group project: one working information system for BASQA, a Kazakh streetwear online shop.
+ERP, supply chain, CRM, e-commerce, BI and AI live in **one system with one shared database**
+(Python, Streamlit, SQLite). Started as the endterm project and extended for the final exam.
 
-Team: Bagdat Amantay (Business Analyst / PO), Bekzat Amantay (System Designer), Dias Tursynbek (Developer), Olim Boboev (Data & AI Analyst).
+Team: Bagdat Amantay (business and presentation), Bekzat Amantay (data and ERP), Dias Tursynbek (customer side),
+Olim Boboev (BI and AI).
 
 **Live demo:** https://fbis-streetwear-orders.streamlit.app (Streamlit Community Cloud; demo data resets when the server restarts)
 
-## Run it
+## How to open it
 
 ```bash
 pip install -r requirements.txt
@@ -14,61 +17,74 @@ python database/seed.py      # creates database/basqa.db + data/*.csv (optional:
 streamlit run app.py
 ```
 
-Open http://localhost:8501 and log in with the **Staff login** button in the top right:
+Open http://localhost:8501 (works on a phone too) and press **Sign in** in the top right.
 
-| Login | Password | Can do |
-|---|---|---|
-| admin | admin123 | everything, incl. receiving stock and **Reset demo data** (re-creates the database for a clean demo) |
-| manager | manager123 | orders, customers, dashboard, SQL; no stock receiving, no reset |
+| Role | Login | Password | Sees |
+|---|---|---|---|
+| Customer | customer | customer123 | Shop, My orders, Track my order (a Gold customer, so the Gold promo applies) |
+| Staff | staff | staff123 | New order, Orders, Stock, Supply chain, Customers, Track my order |
+| Manager | manager | manager123 | everything: Dashboard, SQL queries, AI forecast, receiving stock, **Reset demo data** |
 
-Without logging in, a visitor sees only the customer pages: **Shop** (payment is simulated) and **Track my order** (order number + phone).
+Without signing in, a guest can use the Shop and Track my order.
 
-Run the tests (business rules on a temporary database, every page for every role, and the whole demo flow):
+## How to test it
+
+**Automatic tests** (business rules on a temporary database, every page for every role, the demo story):
 
 ```bash
 python -m unittest discover tests
 ```
 
+**The demo story by hand** (about 3 minutes; start with manager → Reset demo data, then Log out):
+
+1. On a phone or a narrow window, sign in as **customer**. In **Shop**, sold-out sizes are crossed out.
+   Add an item, open the bag and press **Pay (test mode)**: the Gold promo −10% is applied and you get an order number.
+2. **My orders** shows the new order and its status.
+3. Log out and sign in as **staff**. In **Orders** the order is in the *New* column: move it to Confirmed → Packed → Shipped.
+   Each step writes a WhatsApp/email message.
+4. **Stock** and **Supply chain**: the stock went down; sizes with 2 or fewer units appear as low-stock alerts with a
+   reorder suggestion, the supplier and the arrival date.
+5. Sign in as **manager**: the **Dashboard** shows the low-stock alert and the revenue and open orders including the new order.
+   In **Stock**, only the manager can receive stock; customers on the waitlist are notified.
+6. **AI forecast** suggests how many of each size to sew for the next drop.
+
+## Final exam requirements → where they are
+
+| Requirement | In the system |
+|---|---|
+| Core data and ERP: customers, products, suppliers, orders, stock; an order updates stock and sales | `database/schema.sql` (11 tables); New order / Shop reserve stock; Dashboard revenue |
+| Main business process with statuses | Orders: New → Confirmed → Packed → Shipped / Ready for pickup → Delivered |
+| Supply chain: low-stock alert, reorder suggestion, suppliers with delivery times | Stock (alerts), Supply chain (reorder list, 20 suppliers with lead times) |
+| CRM: customer groups, order history, automatic promo for one group | Customers (Bronze / Silver / Gold), My orders, Gold −10% applied at checkout |
+| Customer screens: browse, cart, pay (test mode), track, works on a phone | Shop, My orders, Track my order |
+| Dashboard with numbers from the system's data + the decision it supports | Dashboard: 6 KPIs, low-stock alert, 2 decisions |
+| One working AI feature | AI forecast: size mix for the next drop (Ridge regression) |
+| Login for 3 roles with different screens | customer, staff, manager (table above) |
+| At least 20 records per main table | customers 420, suppliers 20, products 23, orders 423, order items 485, stock rows 269 |
+
 ## What is inside
 
 | Path | What it is |
 |---|---|
-| `app.py` | Streamlit app: Dashboard, New order, Orders, Stock, Customers, SQL queries, AI forecast, Track my order; staff login |
-| `ui.py`, `.streamlit/config.toml` | Look and feel in the style of basqa.kz: dark theme, Inter Tight, square corners, orange accent; header menu, KPI cards, catalogue cards, kanban, order timeline, footer |
-| `components/effects/` | WebGL effects (ShaderGradient background, liquid-metal BASQA logo) built into single HTML files in `dist/`; the app falls back to CSS if they are off or missing |
+| `app.py` | Streamlit app: all pages and the role-based menu |
+| `core.py` | Business rules: orders and stock reservation, status workflow and messages, loyalty and the Gold promo, logins for 3 roles, tracking, waitlist, reorder suggestions |
+| `ui.py`, `.streamlit/config.toml` | Look and feel in the style of basqa.kz; product images are our own garment drawings in each drop's colour |
+| `components/effects/` | WebGL effects built into single HTML files in `dist/`; the app falls back to CSS if they are off |
 | `static/fonts/` | Inter Tight and Unbounded served locally (SIL OFL), so the demo works without internet |
-| `core.py` | Business rules: create order + reserve stock, status workflow + notifications, loyalty, staff login, order tracking, waitlist |
-| `database/schema.sql` | 10 tables: the 8 from the Part 2 ERD + `staff` and `waitlist` |
+| `database/schema.sql` | 11 tables: customers, suppliers, drops, products, locations, inventory, orders, order_items, notifications, staff, waitlist |
 | `database/seed.py` | Generates the synthetic dataset (fixed random seed, same data every time) |
 | `database/queries.sql` | 8 SQL queries that answer business questions |
-| `data/*.csv` | The dataset exported as CSV (3,695 records) |
-| `screenshots/` | Dashboard and page screenshots for the report |
-| `tests/` | Automatic tests: `test_core.py` (business rules), `test_app.py` (pages, roles, demo flow) |
-| `docs/diagrams/` | System architecture (`.drawio` to edit in app.diagrams.net, `.png` for the report) |
-| `docs/part3_prototype.md` | Part 3 write-up: features, dataset, queries, KPIs, decisions, demo script |
-| `ai/` | Part 4 AI size-level demand forecast (`forecast.py`, `size_forecast.ipynb`, HTML export, charts) |
-| `docs/part4/` | Part 4 report (`BASQA_Part4_AI_and_Change.pdf`) and Slide 6 materials |
+| `data/*.csv` | The dataset as CSV (3,715 records; logins and password hashes are not exported) |
+| `ai/` | AI size forecast (`forecast.py`, notebook, HTML export) |
+| `tests/` | `test_core.py` (business rules), `test_ai.py`, `test_app.py` (pages, roles, demo story) |
+| `docs/` | Endterm documents: Part 1–4, architecture, report and presentation |
 
-## Features (Part 3)
-
-1. **Automatic order saving with stock reservation** (FR-1, FR-4). Only sizes in stock can be ordered; a sold-out size is blocked before payment.
-2. **Order status workflow with automatic notifications** (FR-2, FR-3). New → Confirmed → Packed → Shipped / Ready for pickup → Delivered (or Cancelled). Every change logs a WhatsApp / email message.
-3. **Stock by product, size and location** (FR-4) with low-stock alerts and receiving stock.
-4. **Customer CRM with loyalty** (FR-5, FR-7). Points and Bronze / Silver / Gold level update on delivery; early-access list for the next drop.
-5. **BI dashboard with 6 KPIs** (FR-6) and **8 SQL queries**.
-6. **Staff login with roles** (NFR-2). Passwords are stored only as salted hashes.
-7. **Track my order** for customers: status, timeline and messages by order number + phone, so they don't have to ask in WhatsApp.
-8. **Waitlist for sold-out sizes** (FR-4). When an admin receives stock, everyone waiting for that size is notified.
-9. **Shop for customers** (TO-BE checkout from Part 2). A guest picks an item, sees only sizes in stock, pays (payment is simulated) and gets an order number for Track my order.
-9. **AI size-level demand forecast** (Part 4, DSS). Ridge regression trained on sales + waitlist demand recommends the XS–XXL sewing mix per category for the next drop.
-
-The dataset is synthetic and illustrative (prices and drops from basqa.kz, volumes are team assumptions).
+All data is made up (prices and drop names come from basqa.kz; volumes, customers and suppliers are invented).
 There was no real pilot: "before / with the system" in the dashboard and in Q1 are simulated.
+Payment runs in test mode: no real payment is made.
 
 ## Visual effects
 
-The guest screen and the dashboard banner use WebGL effects (see `components/effects/README.md`).
-The built files in `components/effects/dist/` are committed, so nobody needs Node to run the app.
-If the defense laptop is slow, switch **Visual effects** off (account menu, or at the bottom of the guest page):
-the app then shows the same design with CSS only. No BASQA photos or logo files are used: the wordmark is
-set in the Unbounded font and products are shown as dark placeholders.
+The guest screens and the dashboard banner use WebGL effects (see `components/effects/README.md`).
+If the defense laptop is slow, switch **Visual effects** off (account menu, or at the bottom of the guest page).
+No BASQA photos or logo files are used: the wordmark is set in the Unbounded font.

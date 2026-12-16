@@ -43,7 +43,7 @@ class CoreTest(unittest.TestCase):
 
     # ---------------------------------------------------------------- dataset
     def test_dataset_size(self):
-        self.assertEqual(sum(self.counts.values()), 3695)
+        self.assertEqual(sum(self.counts.values()), 3715)   # 3,695 + 20 suppliers
         self.assertEqual(self.counts["orders"], 423)
 
     # ---------------------------------------------------------------- FR-1, FR-4
@@ -107,12 +107,17 @@ class CoreTest(unittest.TestCase):
 
     # ---------------------------------------------------------------- NFR-2
     def test_staff_login_and_roles(self):
-        self.assertEqual(core.login(self.conn, "admin", "admin123"), "admin")
         self.assertEqual(core.login(self.conn, "manager", "manager123"), "manager")
-        self.assertIsNone(core.login(self.conn, "admin", "wrong"))
-        self.assertIsNone(core.login(self.conn, "nobody", "admin123"))
-        stored = self.conn.execute("SELECT password_hash FROM staff WHERE username='admin'").fetchone()[0]
-        self.assertNotIn("admin123", stored)   # only a salted hash is stored
+        self.assertEqual(core.login(self.conn, "staff", "staff123"), "staff")
+        self.assertIsNone(core.login(self.conn, "manager", "wrong"))
+        self.assertIsNone(core.login(self.conn, "nobody", "manager123"))
+        stored = self.conn.execute("SELECT password_hash FROM staff WHERE username='manager'").fetchone()[0]
+        self.assertNotIn("manager123", stored)   # only a salted hash is stored
+        role, cid = core.authenticate(self.conn, "customer", "customer123")
+        self.assertEqual(role, "customer")
+        self.assertIsNone(core.authenticate(self.conn, "customer", "wrong"))
+        cust_hash = self.conn.execute("SELECT password_hash FROM customers WHERE customer_id=?", (cid,)).fetchone()[0]
+        self.assertNotIn("customer123", cust_hash)
         with self.assertRaises(ValueError):
             core.add_staff(self.conn, "boss", "owner", "x")
 
@@ -125,6 +130,31 @@ class CoreTest(unittest.TestCase):
         self.assertIsNone(core.track_order(self.conn, oid, "+7 700 000 0002"))
         self.assertIsNone(core.track_order(self.conn, oid, ""))
         self.assertIsNone(core.track_order(self.conn, 999_999, "+7 700 000 0001"))
+
+    # ---------------------------------------------------------------- final exam: ERP, supply chain, CRM promo
+    def test_suppliers_and_reorder_suggestions(self):
+        n = self.conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0]
+        self.assertGreaterEqual(n, 20)                          # at least 20 records per main table
+        unlinked = self.conn.execute("SELECT COUNT(*) FROM products WHERE supplier_id IS NULL").fetchone()[0]
+        self.assertEqual(unlinked, 0)
+        sugg = core.reorder_suggestions(self.conn)
+        self.assertTrue(sugg)
+        for r in sugg:
+            self.assertLessEqual(r["available"], core.REORDER_LEVEL)
+            self.assertGreaterEqual(r["available"] + r["suggested_qty"], core.MIN_BATCH)
+            self.assertTrue(r["supplier"])
+
+    def test_gold_promo_is_applied_automatically(self):
+        row = self.stock_row(2)
+        item = {"product_id": row["product_id"], "size": row["size"], "location_id": row["location_id"], "quantity": 1}
+        price = self.conn.execute("SELECT price FROM products WHERE product_id=?", (row["product_id"],)).fetchone()[0]
+        gold = self.conn.execute("SELECT customer_id FROM customers WHERE loyalty_level='Gold' LIMIT 1").fetchone()[0]
+        oid = core.create_order(self.conn, gold, "Website", "Courier", [item], apply_promo=True)
+        o = self.conn.execute("SELECT total_amount, discount_pct FROM orders WHERE order_id=?", (oid,)).fetchone()
+        self.assertEqual((o["discount_pct"], o["total_amount"]), (10, round(price * 0.9)))
+        oid2 = core.create_order(self.conn, self.customer, "Website", "Courier", [item], apply_promo=True)  # Bronze
+        o2 = self.conn.execute("SELECT total_amount, discount_pct FROM orders WHERE order_id=?", (oid2,)).fetchone()
+        self.assertEqual((o2["discount_pct"], o2["total_amount"]), (0, price))
 
     # ---------------------------------------------------------------- online checkout
     def test_find_or_create_customer_reuses_phone(self):
