@@ -3,6 +3,7 @@
 Run from the project folder:  python -m unittest discover tests
 Uses the demo database in database/basqa.db (created on first start).
 """
+import gc
 import shutil
 import sys
 import tempfile
@@ -105,7 +106,7 @@ class DemoFlowTest(unittest.TestCase):
     """The defense demo on a copy of the database: order in the catalogue -> Orders -> Track my order."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.saved = core.DB_PATH
         if not core.DB_PATH.exists():
             from database import seed
@@ -115,6 +116,7 @@ class DemoFlowTest(unittest.TestCase):
 
     def tearDown(self):
         core.DB_PATH = self.saved
+        gc.collect()                    # close leftover sqlite connections: Windows cannot delete an open file
         self.tmp.cleanup()
 
     def test_demo_flow(self):

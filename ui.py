@@ -46,7 +46,8 @@ h1, h2, h3, h4 {{ letter-spacing: -0.01em; }}
 
 /* ---------- header ---------- */
 .st-key-topbar {{ border-bottom: 1px solid {LINE}; padding-bottom: .6rem; margin-bottom: 1.4rem; }}
-.wordmark {{ font-family: 'Unbounded', 'Arial Black', sans-serif; font-weight: 600; font-size: 1.55rem;
+.wordmark {{ font-family: 'Unbounded', 'Arial Black', sans-serif; font-weight: 600;
+            font-size: clamp(1rem, 2.1vw, 1.55rem);  /* smaller on mid-size windows, so it never runs into the menu */
             letter-spacing: .14em; color: {WHITE}; line-height: 1; white-space: nowrap; }}
 .st-key-nav [role="radiogroup"] {{ gap: 4px 26px; flex-wrap: wrap; }}
 .st-key-nav [data-testid="stRadioOption"] > div > div:first-child:not([data-testid]) {{ display: none; }}
@@ -75,7 +76,7 @@ h1, h2, h3, h4 {{ letter-spacing: -0.01em; }}
 [data-testid="stForm"] {{ background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12) !important; }}
 .kpis {{ display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 10px; margin: .2rem 0 1.4rem; }}
 @media (max-width: 1100px) {{ .kpis {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }} }}
-@media (max-width: 640px) {{ .kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} }}
+@media (max-width: 640px) {{ .kpis {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} .wordmark {{ font-size: 1.55rem; }} }}
 .kpi {{ padding: 16px 18px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); }}
 .kpi .label {{ color: {DIM}; font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; min-height: 2.2em; }}
 .kpi .value {{ font-size: 2rem; font-weight: 600; margin-top: 4px; color: {WHITE}; white-space: nowrap; }}

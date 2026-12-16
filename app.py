@@ -220,7 +220,7 @@ if page == "Shop":
 
     with bag_col:
         with st.container(border=True, key="bag"):
-            st.markdown('<div id="your-bag"></div>**Your bag**', unsafe_allow_html=True)
+            st.markdown('<div id="your-bag"><b>Your bag</b></div>', unsafe_allow_html=True)
             bag = st.session_state.shop_cart
             if not bag:
                 st.caption("Empty. Pick a size and add an item.")

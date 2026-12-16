@@ -15,7 +15,7 @@ from database import seed  # noqa: E402
 
 class CoreTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         db = Path(self.tmp.name) / "test.db"
         self.counts, _ = seed.build(db_path=db, csv_dir=Path(self.tmp.name) / "csv")
         self.conn = core.connect(db)

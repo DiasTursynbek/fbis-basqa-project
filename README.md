@@ -38,12 +38,14 @@ python -m unittest discover tests
 **The demo story by hand** (about 3 minutes; start with manager → Reset demo data, then Log out):
 
 1. On a phone or a narrow window, sign in as **customer**. In **Shop**, sold-out sizes are crossed out.
-   Add an item, open the bag and press **Pay (test mode)**: the Gold promo −10% is applied and you get an order number.
+   Add **Dala Bomber, size M** (3 left in total), open the bag and press **Pay (test mode)**: the Gold promo −10%
+   is applied and you get an order number.
 2. **My orders** shows the new order and its status.
 3. Log out and sign in as **staff**. In **Orders** the order is in the *New* column: move it to Confirmed → Packed → Shipped.
    Each step writes a WhatsApp/email message.
-4. **Stock** and **Supply chain**: the stock went down; sizes with 2 or fewer units appear as low-stock alerts with a
-   reorder suggestion, the supplier and the arrival date.
+4. **Stock** and **Supply chain**: the stock went down; sizes with 2 or fewer units in all locations together appear
+   as low-stock alerts with a reorder suggestion, the supplier and the arrival date (Dala Bomber M: 3 → 2, so it is now
+   on the reorder list; a size with more units left would not trigger the alert).
 5. Sign in as **manager**: the **Dashboard** shows the low-stock alert and the revenue and open orders including the new order.
    In **Stock**, only the manager can receive stock; customers on the waitlist are notified.
 6. **AI forecast** suggests how many of each size to sew for the next drop.
