@@ -48,12 +48,20 @@ kzt = ui.kzt
 
 # ---------------------------------------------------------------- helpers
 def db_ready():
-    """The demo database exists and is complete (staff logins are written last)."""
+    """The demo database exists, is complete and has the current schema.
+
+    Staff logins are written last, so they show the build finished; the suppliers table and the
+    customer login column show the database is not an older version (then it is rebuilt).
+    """
     if not core.DB_PATH.exists():
         return False
     try:
         with core.connect() as conn:
-            return conn.execute("SELECT COUNT(*) FROM staff").fetchone()[0] > 0
+            managers = conn.execute("SELECT COUNT(*) FROM staff WHERE role='manager'").fetchone()[0]
+            suppliers = conn.execute("SELECT COUNT(*) FROM suppliers").fetchone()[0]
+            conn.execute("SELECT login, password_hash FROM customers LIMIT 1").fetchall()
+            conn.execute("SELECT discount_pct, promo FROM orders LIMIT 1").fetchall()
+            return managers > 0 and suppliers > 0
     except Exception:
         return False
 
