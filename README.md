@@ -74,6 +74,7 @@ python -m unittest discover tests
 | `components/effects/` | WebGL effects built into single HTML files in `dist/`; the app falls back to CSS if they are off |
 | `static/fonts/` | Inter Tight and Unbounded served locally (SIL OFL), so the demo works without internet |
 | `database/schema.sql` | 11 tables: customers, suppliers, drops, products, locations, inventory, orders, order_items, notifications, staff, waitlist |
+| `docs/diagrams/erd.png` | ERD of the final database (11 tables) |
 | `database/seed.py` | Generates the synthetic dataset (fixed random seed, same data every time) |
 | `database/queries.sql` | 8 SQL queries that answer business questions |
 | `data/*.csv` | The dataset as CSV (3,715 records; logins and password hashes are not exported) |
