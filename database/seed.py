@@ -2,7 +2,8 @@
 
 Run:  python database/seed.py
 Creates database/basqa.db and exports the business tables to data/*.csv
-(staff and waitlist are not exported). Demo logins: admin / admin123, manager / manager123.
+(staff, waitlist and customer logins are not exported).
+Demo logins: manager / manager123, staff / staff123, customer / customer123.
 
 The data is simulated with the same business rules as the live app
 (core.create_order / core.change_status), so stock, reservations,
@@ -21,6 +22,7 @@ Assumptions (team estimates, not BASQA's real figures):
 import csv
 import os
 import random
+import re
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -53,6 +55,32 @@ CATALOG = {
     "Cap": (11_000, 30),       # one size
     "Bottle": (12_000, 20),    # one size
 }
+# Supply chain: made-up suppliers with delivery (lead) times. The first seven produce the catalogue,
+# the rest supply fabric, trims, printing, packaging and delivery.
+SUPPLIERS = [
+    ("Almaty Knit Factory", "Hoodies, sweatshirts", "Kazakhstan", "Almaty", 10),
+    ("Bishkek Sewing Group", "T-shirts", "Kyrgyzstan", "Bishkek", 14),
+    ("Istanbul Denim Works", "Pants", "Turkey", "Istanbul", 25),
+    ("Guangzhou Outerwear Co.", "Bombers", "China", "Guangzhou", 30),
+    ("Almaty Cap Studio", "Caps", "Kazakhstan", "Almaty", 7),
+    ("Yiwu Steel Bottle Supply", "Bottles", "China", "Yiwu", 28),
+    ("Shymkent Textile", "T-shirts (backup)", "Kazakhstan", "Shymkent", 12),
+    ("Tashkent Cotton Mill", "Cotton jersey fabric", "Uzbekistan", "Tashkent", 21),
+    ("Kyrgyz Fleece Cooperative", "Fleece fabric", "Kyrgyzstan", "Osh", 16),
+    ("Tashkent Rib Knit", "Rib cuffs and collars", "Uzbekistan", "Tashkent", 15),
+    ("Izmir Zipper & Trims", "Zippers, trims", "Turkey", "Izmir", 18),
+    ("Aktobe Dye Works", "Fabric dyeing", "Kazakhstan", "Aktobe", 11),
+    ("Astana Print Lab", "Screen printing", "Kazakhstan", "Astana", 5),
+    ("Almaty Embroidery House", "Embroidery", "Kazakhstan", "Almaty", 8),
+    ("Almaty Label Print", "Woven labels", "Kazakhstan", "Almaty", 9),
+    ("Shenzhen Tag & Hangtag", "Hang tags", "China", "Shenzhen", 20),
+    ("Karaganda Packaging", "Boxes and mailer bags", "Kazakhstan", "Karaganda", 6),
+    ("Almaty Courier Hub", "City delivery", "Kazakhstan", "Almaty", 1),
+    ("Kazpost Business", "Delivery across Kazakhstan", "Kazakhstan", "Astana", 3),
+    ("Almaty Pop-up Rentals", "Pop-up event equipment", "Kazakhstan", "Almaty", 4),
+]
+CATEGORY_SUPPLIER = {"Hoodie": 1, "Sweatshirt": 1, "T-shirt": 2, "Pants": 3, "Bomber": 4, "Cap": 5, "Bottle": 6}
+
 DROP_LINEUP = {
     "Zaman": ["T-shirt", "Hoodie", "Cap"],
     "Alem": ["T-shirt", "Sweatshirt", "Pants", "Cap"],
@@ -92,6 +120,10 @@ def fmt(t: datetime) -> str:
     return t.strftime("%Y-%m-%d %H:%M:%S")
 
 
+TABLES = ["customers", "suppliers", "drops", "products", "locations", "inventory", "orders", "order_items",
+          "notifications"]
+
+
 def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
     rng = random.Random(SEED)
     # Build into a temporary file and swap it in at the end, so an interrupted run
@@ -102,6 +134,12 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
         tmp_path.unlink()
     conn = core.connect(tmp_path)
     core.create_schema(conn)
+
+    # --- suppliers (supply chain) ----------------------------------------
+    for sid, (name, supplies, country, city, lead) in enumerate(SUPPLIERS, start=1):
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        contact = f"orders@{slug}.demo"                     # made-up address, never a real company
+        conn.execute("INSERT INTO suppliers VALUES (?,?,?,?,?,?,?)", (sid, name, supplies, country, city, lead, contact))
 
     # --- locations -------------------------------------------------------
     conn.executemany("INSERT INTO locations (location_id, name, location_type) VALUES (?,?,?)", [
@@ -119,7 +157,7 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
             product_id += 1
             base_price, units = CATALOG[cat]
             price = base_price + rng.choice([0, 0, 2_000, 4_000]) if cat in ("Hoodie", "T-shirt") else base_price
-            conn.execute("INSERT INTO products VALUES (?,?,?,?,?)",
+            conn.execute("INSERT INTO products (product_id, drop_id, name, category, price) VALUES (?,?,?,?,?)",
                          (product_id, drop_id, f"{name} {cat}", cat, price))
             products.append((product_id, name, cat, datetime.fromisoformat(date)))
             sizes = ["ONE"] if cat in ("Cap", "Bottle") else core.SIZES
@@ -216,21 +254,31 @@ def build(db_path=core.DB_PATH, csv_dir=core.ROOT / "data"):
     for customer, pid, size, at in wanted:
         core.add_to_waitlist(conn, customer, pid, size, at=at)
 
-    # demo staff logins (NFR-2); only the salted hashes are stored
-    core.add_staff(conn, "admin", "admin", "admin123")
+    # every product is linked to the supplier that sews it (no random calls: the dataset stays the same)
+    for cat, sid in CATEGORY_SUPPLIER.items():
+        conn.execute("UPDATE products SET supplier_id=? WHERE category=?", (sid, cat))
+    conn.commit()
+
+    # demo logins for the three roles; only salted hashes are stored
     core.add_staff(conn, "manager", "manager", "manager123")
+    core.add_staff(conn, "staff", "staff", "staff123")
+    gold = conn.execute("""SELECT customer_id FROM customers WHERE loyalty_level='Gold'
+                           ORDER BY loyalty_points DESC LIMIT 1""").fetchone()[0]
+    core.set_customer_login(conn, gold, "customer", "customer123")   # a Gold customer: sees the Gold promo
 
     # export the dataset as CSV (deliverable for the report)
     Path(csv_dir).mkdir(exist_ok=True)
-    for table in ["customers", "drops", "products", "locations", "inventory", "orders", "order_items", "notifications"]:
-        cur = conn.execute(f"SELECT * FROM {table}")
+    for table in TABLES:
+        cols = "customer_id, full_name, phone, email, city, created_at, loyalty_points, loyalty_level" \
+            if table == "customers" else "*"                    # logins and password hashes are never exported
+        cur = conn.execute(f"SELECT {cols} FROM {table}")
         with open(Path(csv_dir) / f"{table}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f, lineterminator="\n")
             w.writerow([d[0] for d in cur.description])
             w.writerows(cur.fetchall())
 
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-              for t in ["customers", "drops", "products", "locations", "inventory", "orders", "order_items", "notifications"]}
+              for t in TABLES}
     conn.close()
     os.replace(tmp_path, final_path)
     return counts, lost_sales

@@ -1,0 +1,21 @@
+supplier_id,name,supplies,country,city,lead_time_days,contact
+1,Almaty Knit Factory,"Hoodies, sweatshirts",Kazakhstan,Almaty,10,orders@almaty-knit-factory.demo
+2,Bishkek Sewing Group,T-shirts,Kyrgyzstan,Bishkek,14,orders@bishkek-sewing-group.demo
+3,Istanbul Denim Works,Pants,Turkey,Istanbul,25,orders@istanbul-denim-works.demo
+4,Guangzhou Outerwear Co.,Bombers,China,Guangzhou,30,orders@guangzhou-outerwear-co.demo
+5,Almaty Cap Studio,Caps,Kazakhstan,Almaty,7,orders@almaty-cap-studio.demo
+6,Yiwu Steel Bottle Supply,Bottles,China,Yiwu,28,orders@yiwu-steel-bottle-supply.demo
+7,Shymkent Textile,T-shirts (backup),Kazakhstan,Shymkent,12,orders@shymkent-textile.demo
+8,Tashkent Cotton Mill,Cotton jersey fabric,Uzbekistan,Tashkent,21,orders@tashkent-cotton-mill.demo
+9,Kyrgyz Fleece Cooperative,Fleece fabric,Kyrgyzstan,Osh,16,orders@kyrgyz-fleece-cooperative.demo
+10,Tashkent Rib Knit,Rib cuffs and collars,Uzbekistan,Tashkent,15,orders@tashkent-rib-knit.demo
+11,Izmir Zipper & Trims,"Zippers, trims",Turkey,Izmir,18,orders@izmir-zipper-trims.demo
+12,Aktobe Dye Works,Fabric dyeing,Kazakhstan,Aktobe,11,orders@aktobe-dye-works.demo
+13,Astana Print Lab,Screen printing,Kazakhstan,Astana,5,orders@astana-print-lab.demo
+14,Almaty Embroidery House,Embroidery,Kazakhstan,Almaty,8,orders@almaty-embroidery-house.demo
+15,Almaty Label Print,Woven labels,Kazakhstan,Almaty,9,orders@almaty-label-print.demo
+16,Shenzhen Tag & Hangtag,Hang tags,China,Shenzhen,20,orders@shenzhen-tag-hangtag.demo
+17,Karaganda Packaging,Boxes and mailer bags,Kazakhstan,Karaganda,6,orders@karaganda-packaging.demo
+18,Almaty Courier Hub,City delivery,Kazakhstan,Almaty,1,orders@almaty-courier-hub.demo
+19,Kazpost Business,Delivery across Kazakhstan,Kazakhstan,Astana,3,orders@kazpost-business.demo
+20,Almaty Pop-up Rentals,Pop-up event equipment,Kazakhstan,Almaty,4,orders@almaty-pop-up-rentals.demo

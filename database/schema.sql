@@ -1,5 +1,5 @@
 -- BASQA information system: database schema (SQLite)
--- 10 tables: the 8 tables of the Part 2 ERD plus staff (NFR-2) and waitlist (FR-4).
+-- 11 tables: the 8 tables of the Part 2 ERD, staff and waitlist (endterm), and suppliers (final exam: supply chain).
 -- Production would run the same schema on PostgreSQL.
 
 PRAGMA foreign_keys = ON;
@@ -13,6 +13,7 @@ DROP TABLE IF EXISTS inventory;
 DROP TABLE IF EXISTS locations;
 DROP TABLE IF EXISTS products;
 DROP TABLE IF EXISTS drops;
+DROP TABLE IF EXISTS suppliers;
 DROP TABLE IF EXISTS customers;
 
 -- CRM: one row per buyer
@@ -25,7 +26,20 @@ CREATE TABLE customers (
     created_at     TEXT    NOT NULL,            -- ISO date-time
     loyalty_points INTEGER NOT NULL DEFAULT 0,  -- 1 point per 100 KZT of delivered orders
     loyalty_level  TEXT    NOT NULL DEFAULT 'Bronze'
-                   CHECK (loyalty_level IN ('Bronze', 'Silver', 'Gold'))
+                   CHECK (loyalty_level IN ('Bronze', 'Silver', 'Gold')),
+    login          TEXT    UNIQUE,              -- optional customer account (role "customer")
+    password_hash  TEXT                         -- salted hash, never the password itself
+);
+
+-- Supply chain: who makes or delivers what, and how long it takes
+CREATE TABLE suppliers (
+    supplier_id    INTEGER PRIMARY KEY,
+    name           TEXT    NOT NULL UNIQUE,
+    supplies       TEXT    NOT NULL,            -- what they provide, e.g. "Hoodies, sweatshirts"
+    country        TEXT    NOT NULL,
+    city           TEXT    NOT NULL,
+    lead_time_days INTEGER NOT NULL CHECK (lead_time_days > 0),
+    contact        TEXT    NOT NULL             -- made-up demo contact
 );
 
 -- Limited collections ("drops")
@@ -40,7 +54,8 @@ CREATE TABLE products (
     drop_id    INTEGER NOT NULL REFERENCES drops(drop_id),
     name       TEXT    NOT NULL,
     category   TEXT    NOT NULL,   -- T-shirt, Hoodie, Sweatshirt, Pants, Cap, Bomber, Bottle
-    price      INTEGER NOT NULL CHECK (price > 0)   -- KZT
+    price      INTEGER NOT NULL CHECK (price > 0),  -- KZT
+    supplier_id INTEGER REFERENCES suppliers(supplier_id)   -- who produces this item
 );
 
 -- Where stock is kept
@@ -72,7 +87,9 @@ CREATE TABLE orders (
     delivery_type TEXT    NOT NULL CHECK (delivery_type IN ('Courier', 'Pickup')),
     status        TEXT    NOT NULL DEFAULT 'New'
                   CHECK (status IN ('New', 'Confirmed', 'Packed', 'Shipped', 'Ready for pickup', 'Delivered', 'Cancelled')),
-    total_amount  INTEGER NOT NULL DEFAULT 0,
+    total_amount  INTEGER NOT NULL DEFAULT 0,   -- after the promo discount
+    discount_pct  INTEGER NOT NULL DEFAULT 0,   -- CRM promo applied at checkout (0 = none)
+    promo         TEXT,                         -- e.g. "Gold members -10%"
     created_at    TEXT    NOT NULL,
     confirmed_at  TEXT,
     packed_at     TEXT,
@@ -105,7 +122,7 @@ CREATE TABLE notifications (
 CREATE TABLE staff (
     staff_id      INTEGER PRIMARY KEY,
     username      TEXT NOT NULL UNIQUE,
-    role          TEXT NOT NULL CHECK (role IN ('admin', 'manager')),
+    role          TEXT NOT NULL CHECK (role IN ('manager', 'staff')),   -- customers log in from the customers table
     password_hash TEXT NOT NULL
 );
 
