@@ -9,10 +9,13 @@ Pages (menu at the top, like the basqa.kz header):
   Customers      - FR-5, FR-7: CRM profile, loyalty level, early-access list
   SQL queries    - business questions answered with SQL
   Track my order - public page: a customer checks the status with order number + phone
-  Shop           - public page: a customer buys online (payment is simulated), as in the TO-BE process
+  Shop           - customer page: buy online (payment in test mode); the CRM promo is applied automatically
+  My orders      - customer page: order history and status of the logged-in customer
+  Supply chain   - suppliers with lead times and reorder suggestions for low-stock items
 
-Staff log in with a role (NFR-2): admin sees everything, manager cannot receive stock or reset data,
-a guest only sees Track my order. Look and feel: .streamlit/config.toml + ui.py + components/effects.
+Three roles log in with one form: customer (Shop, My orders, Track), staff (daily order and stock work)
+and manager (everything, incl. dashboard, AI, receiving stock and resetting the demo). A guest can shop
+and track without an account. Look and feel: .streamlit/config.toml + ui.py + components/effects.
 """
 
 import re
@@ -33,7 +36,13 @@ st.set_page_config(page_title="BASQA · Order system", page_icon="◼", layout="
 ui.setup()
 
 SIZE_ORDER = ["XS", "S", "M", "L", "XL", "XXL", "ONE"]
-STAFF_PAGES = ["Dashboard", "New order", "Orders", "Stock", "Customers", "SQL queries", "AI forecast", "Track my order"]
+PAGES = {
+    None: ["Shop", "Track my order"],                                     # guest
+    "customer": ["Shop", "My orders", "Track my order"],
+    "staff": ["New order", "Orders", "Stock", "Supply chain", "Customers", "Track my order"],
+    "manager": ["Dashboard", "New order", "Orders", "Stock", "Supply chain", "Customers", "SQL queries",
+                "AI forecast", "Track my order"],
+}
 kzt = ui.kzt
 
 
@@ -89,39 +98,41 @@ def dark_chart(fig, ytitle=None, height=320):
 
 
 def logout():
-    for key in ("role", "user", "order_id"):
+    for key in ("role", "user", "order_id", "customer_id", "shop_last"):
         st.session_state.pop(key, None)
 
 
 # ---------------------------------------------------------------- header (menu at the top)
 role = st.session_state.get("role")
-pages = STAFF_PAGES if role else ["Shop", "Track my order"]
+pages = PAGES.get(role, PAGES[None])
 with st.container(key="topbar"):
     c_logo, c_nav, c_acc = st.columns([1.3, 6, 1.6], vertical_alignment="center")
     c_logo.markdown('<div class="wordmark">BASQA</div>', unsafe_allow_html=True)
     page = c_nav.radio("Menu", pages, horizontal=True, key="nav", label_visibility="collapsed")
     with c_acc.container(key="account"):
         if role is None:
-            with st.popover("Staff login", width="stretch"):
+            with st.popover("Sign in", width="stretch"):
                 with st.form("login", border=False):
                     username = st.text_input("Username", key="login_user")
                     password = st.text_input("Password", type="password", key="login_pass")
                     if st.form_submit_button("Log in", type="primary", width="stretch"):
                         with get_conn() as conn:
-                            found = core.login(conn, username.strip(), password)
+                            found = core.authenticate(conn, username.strip(), password)
                         if found:
-                            st.session_state.role, st.session_state.user = found, username.strip()
+                            st.session_state.role, st.session_state.customer_id = found
+                            st.session_state.user = username.strip()
+                            st.session_state.pop("nav", None)          # open the first page of the new role
                             st.rerun()
                         st.error("Wrong username or password")
                 with st.expander("Demo accounts"):
-                    st.caption("admin / admin123 · manager / manager123")
+                    st.caption("manager / manager123 · staff / staff123 · customer / customer123")
         else:
             with st.popover(f"{st.session_state.user} · {role}", width="stretch"):
                 st.toggle("Visual effects", value=True, key="effects")
                 if st.button("Log out", width="stretch"):
                     logout()
                     st.rerun()
-                if role == "admin" and st.button("Reset demo data", width="stretch"):
+                if role == "manager" and st.button("Reset demo data", width="stretch"):
                     seed.build()
                     st.session_state.pop("cart", None)
                     st.toast("Demo database re-created")
@@ -131,8 +142,18 @@ with st.container(key="topbar"):
 # =================================================================== SHOP (public, TO-BE checkout)
 if page == "Shop":
     ui.effect("hero", 300, title="BASQA", tagline="Streetwear from Central Asia")
-    ui.header("Shop", "Choose an item: only sizes in stock can be bought. Payment is simulated in this prototype; "
-                      "on the real site it goes through Robokassa or Kaspi 0-0-12.", eyebrow="BASQA · for customers")
+    ui.header("Shop", "Choose an item: only sizes in stock can be bought. Payment runs in test mode in this "
+                      "prototype; on the real site it goes through Robokassa or Kaspi 0-0-12.",
+              eyebrow="BASQA · for customers")
+    me = None
+    if role == "customer":
+        me = q("SELECT customer_id, full_name, phone, loyalty_level FROM customers WHERE customer_id=?",
+               (int(st.session_state.customer_id),)).iloc[0]
+        pct, promo = core.PROMOS.get(me.loyalty_level, (0, None))
+        st.markdown(f'<div class="row">Signed in as <b>{escape(me.full_name)}</b> · '
+                    f'<span class="tag hot">{escape(me.loyalty_level)}</span>'
+                    + (f' Your group promo <b>{escape(promo)}</b> is applied automatically at checkout.' if pct else
+                       " Gold members get 10% off automatically.") + "</div>", unsafe_allow_html=True)
     if "shop_cart" not in st.session_state:
         st.session_state.shop_cart = []
     f1, f2 = st.columns(2)
@@ -151,6 +172,11 @@ if page == "Shop":
                  (drop_name,))
     stock = q("""SELECT product_id, size, quantity - reserved AS available FROM inventory
                  WHERE location_id = ?""", (int(loc.location_id),))
+    if st.session_state.shop_cart:
+        n = len(st.session_state.shop_cart)
+        st.markdown(f'<div class="row">In your bag: <b>{n} item{"s" if n > 1 else ""}</b> · '
+                    f'<a href="#your-bag" style="color:{ui.ACCENT}">go to checkout ↓</a></div>',
+                    unsafe_allow_html=True)
     shop_col, bag_col = st.columns([3, 1.2], gap="large")
     with shop_col:
         cols = st.columns(3)
@@ -186,7 +212,7 @@ if page == "Shop":
 
     with bag_col:
         with st.container(border=True, key="bag"):
-            st.markdown("**Your bag**")
+            st.markdown('<div id="your-bag"></div>**Your bag**', unsafe_allow_html=True)
             bag = st.session_state.shop_cart
             if not bag:
                 st.caption("Empty. Pick a size and add an item.")
@@ -200,19 +226,28 @@ if page == "Shop":
                     st.rerun()
             if bag:
                 total = sum(it["price"] * it["quantity"] for it in bag)
+                pct = core.PROMOS.get(me.loyalty_level, (0, None))[0] if me is not None else 0
+                if pct:
+                    st.markdown(f'<span class="muted" style="text-decoration:line-through">{kzt(total)}</span> '
+                                f'<span class="tag hot">-{pct}%</span>', unsafe_allow_html=True)
+                    total = round(total * (100 - pct) / 100)
                 st.markdown(f'<div class="page-title" style="font-size:1.7rem">{kzt(total)}</div>',
                             unsafe_allow_html=True)
                 with st.form("checkout", border=False):
-                    name = st.text_input("Full name", max_chars=80)
-                    phone = st.text_input("Phone (WhatsApp)", placeholder="+7 7__ ___ ____", max_chars=20)
-                    city = st.selectbox("City", list(seed.CITIES))
-                    pay = st.radio("Payment", ["Card (Robokassa)", "Kaspi 0-0-12"])
-                    paid = st.form_submit_button("Pay (simulated)", type="primary", width="stretch")
+                    if me is None:
+                        name = st.text_input("Full name", max_chars=80)
+                        phone = st.text_input("Phone (WhatsApp)", placeholder="+7 7__ ___ ____", max_chars=20)
+                        city = st.selectbox("City", list(seed.CITIES))
+                    pay = st.radio("Payment (test mode)", ["Card (Robokassa)", "Kaspi 0-0-12"])
+                    paid = st.form_submit_button("Pay (test mode)", type="primary", width="stretch")
                 if paid:
                     conn = get_conn()
                     try:
-                        cid = core.find_or_create_customer(conn, name, phone, city)
-                        oid = core.create_order(conn, cid, "Website", delivery, bag)
+                        if me is None:
+                            cid = core.find_or_create_customer(conn, name, phone, city)
+                        else:
+                            cid, phone = int(me.customer_id), me.phone
+                        oid = core.create_order(conn, cid, "Website", delivery, bag, apply_promo=True)
                         st.session_state.shop_cart = []
                         st.session_state.shop_last = {"order": oid, "phone": phone.strip()}
                         st.rerun()
@@ -301,6 +336,12 @@ elif page == "Dashboard":
                GROUP BY channel ORDER BY revenue DESC""")
     open_orders = q("SELECT COUNT(*) FROM orders WHERE status IN ('New','Confirmed','Packed')").iloc[0, 0]
 
+    with get_conn() as conn:
+        low = core.reorder_suggestions(conn)
+    if low:
+        st.markdown(f'<div class="row"><b>Low-stock alert:</b> {len(low)} product sizes have '
+                    f'{core.REORDER_LEVEL} or fewer units left. See Supply chain for the reorder list.</div>',
+                    unsafe_allow_html=True)
     ui.kpis([
         {"label": "Order processing time", "value": f"{after_h:.0f} h", "accent": True,
          "note": f'<span class="good">{after_h - before_h:+.0f} h</span> vs before the system (simulated)'},
@@ -467,6 +508,13 @@ elif page == "New order":
                     st.rerun()
             if cart:
                 total = sum(it["price"] * it["quantity"] for it in cart)
+                if customer_id is not None:
+                    with get_conn() as conn:
+                        pct, promo = core.promo_for(conn, customer_id)
+                    if pct:
+                        st.markdown(f'<span class="tag hot">{escape(promo)}</span> applied automatically',
+                                    unsafe_allow_html=True)
+                        total = round(total * (100 - pct) / 100)
                 st.markdown(f'<div class="page-title" style="font-size:1.7rem">{kzt(total)}</div>',
                             unsafe_allow_html=True)
                 if st.button("Save paid order", type="primary", width="stretch"):
@@ -480,7 +528,8 @@ elif page == "New order":
                                 customer_id = conn.execute(
                                     "INSERT INTO customers (full_name, phone, city, created_at) VALUES (?,?,?,?)",
                                     (new_name.strip(), new_phone.strip(), new_city, core.now())).lastrowid
-                        oid = core.create_order(conn, customer_id, channel, delivery, cart, notify_channel=notify)
+                        oid = core.create_order(conn, customer_id, channel, delivery, cart, notify_channel=notify,
+                                                apply_promo=True)
                         msg = conn.execute("SELECT message FROM notifications WHERE order_id=?", (oid,)).fetchone()[0]
                         st.session_state.cart = []
                         st.session_state.order_id = oid
@@ -636,9 +685,9 @@ elif page == "Stock":
         for r in wait.itertuples():
             ui.row(f"{r.product} · {r.size} — {r.waiting} waiting", f"since {ui.fmt_dt(r.since)}")
 
-    ui.section("Receive stock", "admin")
-    if role != "admin":
-        st.caption("Only an admin can receive stock.")
+    ui.section("Receive stock", "manager")
+    if role != "manager":
+        st.caption("Only a manager can receive stock.")
     else:
         inv = q("""SELECT i.inventory_id, p.name || ' · ' || i.size || ' · ' || l.name AS label
                    FROM inventory i JOIN products p USING(product_id) JOIN locations l USING(location_id)
@@ -657,7 +706,8 @@ elif page == "Stock":
 
 # =================================================================== CUSTOMERS
 elif page == "Customers":
-    ui.header("Customers", "One profile per buyer across the website, Instagram, WhatsApp and pop-ups.",
+    ui.header("Customers", "One profile per buyer across the website, Instagram, WhatsApp and pop-ups. "
+                           "Automatic promo: Gold members get 10% off every order at checkout.",
               req="FR-5 · FR-7")
     crm = q("""SELECT c.customer_id, c.full_name, c.phone, c.city, c.loyalty_level, c.loyalty_points,
                       COUNT(o.order_id) AS orders, COALESCE(SUM(o.total_amount),0) AS total_spent,
@@ -716,6 +766,70 @@ elif page == "Customers":
                                  f'<p>{int(r.orders)} orders · {kzt(r.total_spent)}</p>', arrow=True)
     if len(early) > 8:
         st.caption(f"+{len(early) - 8} more customers on the list")
+
+
+# =================================================================== MY ORDERS (customer)
+elif page == "My orders":
+    cid = int(st.session_state.customer_id)
+    me = q("SELECT full_name, phone, loyalty_level, loyalty_points FROM customers WHERE customer_id=?", (cid,)).iloc[0]
+    ui.header("My orders", f"{me.full_name} · {me.loyalty_level} member · {int(me.loyalty_points)} points",
+              eyebrow="BASQA · for customers")
+    mine = q("""SELECT o.order_id, substr(o.created_at, 1, 10) AS date, o.status, o.total_amount, o.promo,
+                       GROUP_CONCAT(p.name || ' (' || oi.size || ')', ', ') AS items
+                FROM orders o JOIN order_items oi USING(order_id) JOIN products p USING(product_id)
+                WHERE o.customer_id=? GROUP BY o.order_id ORDER BY o.created_at DESC""", (cid,))
+    mine["promo"] = mine["promo"].fillna("—")
+    if mine.empty:
+        st.caption("No orders yet. Your orders from the Shop will appear here.")
+    else:
+        show(mine, {"order_id": st.column_config.NumberColumn("#", format="%d"),
+                    "total_amount": st.column_config.NumberColumn("Total, ₸", format="localized"),
+                    "items": st.column_config.TextColumn("Items", width="large")})
+        pick = st.selectbox("Order", mine["order_id"].tolist(), format_func=lambda x: f"#{x}")
+        with get_conn() as conn:
+            found = core.track_order(conn, int(pick), me.phone)
+        o = found["order"]
+        with st.container(border=True):
+            st.subheader(f"Order #{o['order_id']}: {o['status']}")
+            pickup = o["delivery_type"] == "Pickup"
+            steps = [("Paid", o["created_at"]), ("Confirmed", o["confirmed_at"]), ("Packed", o["packed_at"]),
+                     ("Ready for pickup" if pickup else "Shipped", o["shipped_at"]), ("Delivered", o["delivered_at"])]
+            cancelled = bool(o["cancelled_at"])
+            if cancelled:
+                steps.append(("Cancelled", o["cancelled_at"]))
+            current = {"New": "Paid", "Delivered": None, "Cancelled": None}.get(o["status"], o["status"])
+            ui.timeline(steps, current, cancelled)
+
+
+# =================================================================== SUPPLY CHAIN
+elif page == "Supply chain":
+    ui.header("Supply chain", "Low-stock items with a reorder suggestion, and the suppliers who make them.",
+              req="Week 3")
+    with get_conn() as conn:
+        sugg = pd.DataFrame(core.reorder_suggestions(conn))
+    sup = q("""SELECT s.name AS supplier, s.supplies, s.country, s.city, s.lead_time_days, s.contact,
+                      COUNT(p.product_id) AS products
+               FROM suppliers s LEFT JOIN products p USING(supplier_id)
+               GROUP BY s.supplier_id ORDER BY products DESC, s.lead_time_days""")
+    ui.kpis([
+        {"label": "Items to reorder", "value": len(sugg), "accent": True, "note": f"{core.REORDER_LEVEL} or fewer units left"},
+        {"label": "Units to order", "value": int(sugg.suggested_qty.sum()) if len(sugg) else 0, "note": "suggested total"},
+        {"label": "Suppliers", "value": len(sup), "note": "sewing, fabric, print, delivery"},
+        {"label": "Avg lead time", "value": f"{sup.lead_time_days.mean():.0f} days", "note": "order → delivery"},
+    ])
+    ui.section("Reorder suggestions", "current drops")
+    st.caption("Suggested quantity = units sold in the last 30 days + customers waiting (at least "
+               f"{core.MIN_BATCH}), minus what is still available.")
+    if sugg.empty:
+        st.caption("Nothing to reorder right now.")
+    else:
+        show(sugg[["product", "size", "available", "sold_30d", "waiting", "suggested_qty", "supplier",
+                   "lead_time_days", "arrives_by"]],
+             {"suggested_qty": st.column_config.NumberColumn("Order now", format="%d"),
+              "lead_time_days": st.column_config.NumberColumn("Lead time, days", format="%d"),
+              "sold_30d": "Sold, 30 days", "arrives_by": "Arrives by"}, height=360)
+    ui.section("Suppliers")
+    show(sup, {"lead_time_days": st.column_config.NumberColumn("Lead time, days", format="%d")}, height=420)
 
 
 # =================================================================== SQL
