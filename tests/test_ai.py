@@ -1,6 +1,8 @@
 """Tests for Part 4 AI size-level demand forecasting (ai/forecast.py)."""
 
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -53,6 +55,34 @@ class AIForecastTest(unittest.TestCase):
         csv_grid = forecast.load_demand_dataset(conn=None)
         self.assertEqual(len(csv_grid), len(self.grid))
         self.assertEqual(int(csv_grid["waitlist"].sum()), 0)
+
+    def test_final_exam_shared_db_updates_dashboard_alert_and_ai_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "exam.db"
+            saved = core.DB_PATH
+            core.DB_PATH = db
+            try:
+                shutil.copy(saved, db)
+                with core.connect() as conn:
+                    before_low = len(core.reorder_suggestions(conn))
+                    pid = conn.execute("SELECT product_id FROM products WHERE name='Dala Bomber'").fetchone()[0]
+                    cid = conn.execute("SELECT customer_id FROM customers WHERE login='customer'").fetchone()[0]
+                    core.create_order(
+                        conn, cid, "Website", "Courier",
+                        [{"product_id": pid, "size": "M", "location_id": 1, "quantity": 1}],
+                        apply_promo=True,
+                    )
+                    after_low = core.reorder_suggestions(conn)
+                    self.assertEqual(len(after_low), before_low + 1)
+                    dala = next(r for r in after_low if r["product"] == "Dala Bomber" and r["size"] == "M")
+                    self.assertEqual(dala["available"], 2)
+                    self.assertEqual(dala["suggested_qty"], 4)
+                    # AI forecast continues to load cleanly on the updated 11-table database
+                    grid = forecast.load_demand_dataset(conn=conn)
+                    summary, _ = forecast.evaluate_drop_holdout(grid, holdout_drop_id=5, alpha=5.0)
+                    self.assertEqual(len(summary), 3)
+            finally:
+                core.DB_PATH = saved
 
 
 if __name__ == "__main__":
