@@ -18,7 +18,7 @@ import hmac
 import re
 import secrets
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -92,13 +92,16 @@ def available(conn, product_id: int, size: str, location_id: int) -> int:
     return row[0] if row else 0
 
 
-def create_order(conn, customer_id, channel, delivery_type, items, at=None, notify_channel="WhatsApp"):
+def create_order(conn, customer_id, channel, delivery_type, items, at=None, notify_channel="WhatsApp",
+                 apply_promo=False):
     """Save a paid order and reserve its stock.
 
     items: list of dicts {product_id, size, location_id, quantity}
+    apply_promo: live checkouts apply the CRM promo of the customer's group (see promo_for).
     Raises OutOfStock (and saves nothing) if any size is not available.
     """
     at = at or now()
+    pct, promo = promo_for(conn, customer_id) if apply_promo else (0, None)
     # 1. check every line first, so a sold-out size never becomes a paid order
     for it in items:
         if available(conn, it["product_id"], it["size"], it["location_id"]) < it["quantity"]:
@@ -124,7 +127,9 @@ def create_order(conn, customer_id, channel, delivery_type, items, at=None, noti
                 (it["quantity"], it["product_id"], it["size"], it["location_id"]),
             )
             total += price * it["quantity"]
-        conn.execute("UPDATE orders SET total_amount=? WHERE order_id=?", (total, order_id))
+        total = round(total * (100 - pct) / 100)
+        conn.execute("UPDATE orders SET total_amount=?, discount_pct=?, promo=? WHERE order_id=?",
+                     (total, pct, promo, order_id))
         _notify(conn, order_id, "New", at, notify_channel)
     return order_id
 
@@ -188,7 +193,8 @@ def _notify(conn, order_id, status, at, channel, points=0):
 
 
 # ---------------------------------------------------------------- staff login (NFR-2)
-ROLES = ("admin", "manager")   # admin: everything; manager: orders and customers, no stock receiving or reset
+ROLES = ("manager", "staff")   # manager: everything; staff: daily order work, no stock receiving or reset
+# The third role, "customer", logs in with a login stored in the customers table.
 
 
 def hash_password(password: str, salt=None) -> str:
@@ -277,3 +283,77 @@ def receive_stock(conn, inventory_id, units, at=None) -> int:
         cur = conn.execute("""UPDATE waitlist SET notified_at=? WHERE product_id=? AND size=?
                               AND notified_at IS NULL""", (at or now(), row["product_id"], row["size"]))
     return cur.rowcount
+
+
+# ---------------------------------------------------------------- customer accounts (role "customer")
+def set_customer_login(conn, customer_id, login_name, password):
+    with conn:
+        conn.execute("UPDATE customers SET login=?, password_hash=? WHERE customer_id=?",
+                     (login_name, hash_password(password), customer_id))
+
+
+def login_customer(conn, login_name, password):
+    """Return the customer_id if the customer's login and password are right, otherwise None."""
+    row = conn.execute("SELECT customer_id, password_hash FROM customers WHERE login=?", (login_name,)).fetchone()
+    if row is None or not row["password_hash"]:
+        return None
+    salt = row["password_hash"].split("$")[0]
+    return row["customer_id"] if hmac.compare_digest(hash_password(password, salt), row["password_hash"]) else None
+
+
+def authenticate(conn, username, password):
+    """One login form for all three roles: (role, customer_id or None), or None if the login is wrong."""
+    role = login(conn, username, password)
+    if role:
+        return role, None
+    cid = login_customer(conn, username, password)
+    return ("customer", cid) if cid else None
+
+
+# ---------------------------------------------------------------- CRM promo (automatic, by customer group)
+PROMOS = {"Gold": (10, "Gold members -10%")}   # group -> (discount %, label)
+
+
+def promo_for(conn, customer_id):
+    """The automatic promo for the customer's loyalty group: (percent, label) or (0, None)."""
+    row = conn.execute("SELECT loyalty_level FROM customers WHERE customer_id=?", (customer_id,)).fetchone()
+    return PROMOS.get(row["loyalty_level"], (0, None)) if row else (0, None)
+
+
+# ---------------------------------------------------------------- supply chain: reorder suggestions
+REORDER_LEVEL = 2        # 2 or fewer units left in all locations -> reorder
+MIN_BATCH = 6            # smallest batch worth sewing
+
+
+def reorder_suggestions(conn, since_days=30):
+    """Low-stock items of the current drops with a suggested quantity, supplier and arrival date.
+
+    Suggested quantity = max(MIN_BATCH, units sold in the last `since_days` days + customers waiting)
+    minus what is still available.
+    """
+    rows = conn.execute("""
+        WITH last AS (SELECT MAX(created_at) AS t FROM orders),
+        stock AS (SELECT i.product_id, i.size, SUM(i.quantity - i.reserved) AS available
+                  FROM inventory i GROUP BY i.product_id, i.size),
+        sold AS (SELECT oi.product_id, oi.size, SUM(oi.quantity) AS sold
+                 FROM order_items oi JOIN orders o USING(order_id), last
+                 WHERE o.status <> 'Cancelled' AND julianday(o.created_at) >= julianday(last.t) - ?
+                 GROUP BY oi.product_id, oi.size),
+        waiting AS (SELECT product_id, size, COUNT(*) AS waiting FROM waitlist
+                    WHERE notified_at IS NULL GROUP BY product_id, size)
+        SELECT p.name AS product, s.size, s.available, COALESCE(sd.sold, 0) AS sold_30d,
+               COALESCE(w.waiting, 0) AS waiting, sp.name AS supplier, sp.lead_time_days
+        FROM stock s JOIN products p USING(product_id) JOIN drops d USING(drop_id)
+        LEFT JOIN suppliers sp ON sp.supplier_id = p.supplier_id
+        LEFT JOIN sold sd ON sd.product_id = s.product_id AND sd.size = s.size
+        LEFT JOIN waiting w ON w.product_id = s.product_id AND w.size = s.size
+        WHERE s.available <= ? AND d.release_date >= '2026-09-01'
+        ORDER BY s.available, waiting DESC, sold_30d DESC""", (since_days, REORDER_LEVEL)).fetchall()
+    today = datetime.now()
+    out = []
+    for r in rows:
+        need = max(MIN_BATCH, r["sold_30d"] + r["waiting"]) - max(r["available"], 0)
+        lead = r["lead_time_days"] or 14
+        out.append({**dict(r), "suggested_qty": need,
+                    "arrives_by": (today + timedelta(days=lead)).strftime("%Y-%m-%d")})
+    return out
