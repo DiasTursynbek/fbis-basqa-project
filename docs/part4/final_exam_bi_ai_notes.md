@@ -17,7 +17,7 @@ All numbers come live from the shared 11-table SQLite database (`database/basqa.
 | **Stock-out rate** | **19%** overall (`18.6%`; **50%** on size M, **28%** on S, **0%** on XS/XL) | `inventory`: share of `(product_id, size)` variants with `SUM(quantity - reserved) = 0` | **Decision 1 (Operational, structured):** Daily restock/transfer + **Decision 2** size mix |
 | **Repeat customers** | **42%** (`41.8%`) | `orders` (`status <> 'Cancelled'`): buyers with `COUNT(*) >= 2` ÷ all buyers | CRM retention & Gold `-10%` promo / early-access evaluation |
 | **Revenue 2026** | **10.9 M ₸** (`10,948,000 ₸`, updates live after new orders) | `orders`: `SUM(total_amount)` where `status <> 'Cancelled'` (already net of `discount_pct` promo) | Channel budget allocation (Website ~61% of revenue, B2B highest AOV) |
-| **Open orders** | **6** (updates to **7** after live Shop order) | `orders`: `COUNT(*)` where `status IN ('New', 'Confirmed', 'Packed')` | Daily staff workload & queue prioritization |
+| **Open orders** | **6** (updates to **7** after live Shop order; goes back to 6 once the order is Shipped) | `orders`: `COUNT(*)` where `status IN ('New', 'Confirmed', 'Packed')` | Daily staff workload & queue prioritization |
 
 ### What the Low-Stock Alert Means (Live Demo Highlight)
 - At the top of **Dashboard**, `core.reorder_suggestions(conn)` checks all current-drop items (`release_date >= '2026-09-01'`) whose total `available = SUM(quantity - reserved)` across all locations is **`<= 2` units** (`core.REORDER_LEVEL = 2`).

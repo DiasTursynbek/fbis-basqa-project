@@ -1,6 +1,6 @@
 """Tests for Part 4 AI size-level demand forecasting (ai/forecast.py)."""
 
-import shutil
+from contextlib import closing
 import sys
 import tempfile
 import unittest
@@ -57,13 +57,14 @@ class AIForecastTest(unittest.TestCase):
         self.assertEqual(int(csv_grid["waitlist"].sum()), 0)
 
     def test_final_exam_shared_db_updates_dashboard_alert_and_ai_runs(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        # a freshly built database, so the test does not depend on what was clicked in the local demo
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             db = Path(tmp) / "exam.db"
             saved = core.DB_PATH
             core.DB_PATH = db
             try:
-                shutil.copy(saved, db)
-                with core.connect() as conn:
+                seed.build(db_path=db, csv_dir=Path(tmp) / "csv")
+                with closing(core.connect()) as conn:
                     before_low = len(core.reorder_suggestions(conn))
                     pid = conn.execute("SELECT product_id FROM products WHERE name='Dala Bomber'").fetchone()[0]
                     cid = conn.execute("SELECT customer_id FROM customers WHERE login='customer'").fetchone()[0]
